@@ -106,12 +106,14 @@
     position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
     padding:26px 20px;border-radius:26px;backface-visibility:hidden;-webkit-backface-visibility:hidden;
   }
-  .fface.front{background:#fff}
+  .fface.front{background:#fff;overflow:auto;-webkit-overflow-scrolling:touch}
   .fface.back{background:#f3efff;transform:rotateY(180deg);border:1.5px solid #cdbcff;overflow:auto;-webkit-overflow-scrolling:touch}
   .fq{font-size:20px;font-weight:800;line-height:1.35;letter-spacing:-.2px}
   .fa{font-size:18px;line-height:1.4;color:#6a4df0;font-weight:600}
   .fqsmall{font-size:16px;font-weight:700}
   .falist{text-align:left;font-size:15px;font-weight:500;color:#3d3564;display:flex;flex-direction:column;gap:9px}
+  .fasmall{font-size:13.5px;line-height:1.45}
+  .falist.fasmall{gap:6px}
   .abul{position:relative;padding-left:16px}
   .abul::before{content:"•";position:absolute;left:0;top:0;color:#7c5cff;font-weight:800}
   .ftag{position:absolute;top:14px;left:16px;font-size:11px;color:var(--muted);font-weight:600}
@@ -258,8 +260,9 @@ function fmtAns(a){
     const ss = (a.match(/[^.!?]+[.!?]*/g) || [a]).map(x=>x.trim()).filter(Boolean);
     if(ss.length > 1) parts = ss;
   }
-  if(parts.length < 2) return '<div class="fa">'+esc(a)+'</div>';
-  return '<div class="fa falist">'+parts.map(x=>'<div class="abul">'+esc(x)+'</div>').join("")+'</div>';
+  const small = (a||"").length > 300 ? " fasmall" : "";
+  if(parts.length < 2) return '<div class="fa'+small+'">'+esc(a)+'</div>';
+  return '<div class="fa falist'+small+'">'+parts.map(x=>'<div class="abul">'+esc(x)+'</div>').join("")+'</div>';
 }
 function analyzeText(text, title){
   const lines = text.split(/\n+/).map(l=>l.replace(/\s+/g," ").trim()).filter(l=>l.length>1);
@@ -1154,6 +1157,30 @@ if(!S.decks.length && !localStorage.getItem("revizo-seen")){
   ].map(([q,a])=>({id:uid(),q,a,type:"def",box:1,ease:2.5,reps:0,interval:0,due:Date.now(),hist:[]}))};
   S.decks.push(d); save();
 }
+
+try{
+  if(!localStorage.getItem("revizo-mig2")){
+    localStorage.setItem("revizo-mig2","1");
+    (S.decks||[]).forEach(dk=>{
+      const extra = [];
+      (dk.cards||[]).forEach(c=>{
+        const q2 = cleanOCR(c.q||""), a2 = cleanOCR(c.a||"");
+        if(q2!==c.q || a2!==c.a){ c.q = q2; c.a = a2; }
+        if((c.a||"").length > 300){
+          const parts = (c.a.match(/[^.!?]+[.!?]*/g) || [c.a]).map(x=>x.trim()).filter(x=>x.length > 25);
+          if(parts.length > 1){
+            const baseQ = c.q.replace(/\s*\(suite.*?\)\s*$/,"");
+            c.a = parts[0];
+            parts.slice(1).forEach((pt,i)=> extra.push({id:uid(), q:baseQ+" (suite "+(i+2)+")", a:pt, type:c.type, box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]}));
+          }
+        }
+      });
+      if(extra.length) dk.cards.push(...extra);
+    });
+    save();
+  }
+}catch(e){}
+
 render();
 </script>
 </body>
