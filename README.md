@@ -22,3 +22,17 @@ Algorithme **SM-2 adaptatif** : chaque réponse (et sa rapidité) ajuste la faci
 
 ## Utilisation
 Ouvrir `index.html` ou la page GitHub Pages. Sur iPhone : Safari → Partager → *Sur l'écran d'accueil*. Les données restent sur l'appareil (localStorage) ; export/import JSON dans Options.
+
+## 🧠 Atelier mémorisation (neurosciences)
+
+Onglet **Atelier** dans chaque paquet — 13 techniques selon le besoin :
+
+| Intégrées | Exercices guidés |
+|---|---|
+| 🃏 Flashcards (rappel actif) | 📄 Feuille blanche (récupération libre notée) |
+| ⏳ Répétition espacée SM-2 | 🏛️ Palais mental (lieux + parcours) |
+| 🗺️ Cartes mentales | 🧩 Chunking (blocs de 3) · 🔤 Acrostiches |
+| 🖼️ Double codage (schémas Wikipedia + SVG) | 🎓 Feynman (explication notée) · 🔢 Système majeur |
+| | 📚 Méthode des liens (histoire à trous) · ➡️ Ordre juste · 🔀 Entrelacement · 👤 Visage-nom |
+
+Les associations, palais, chevilles et histoires sont enregistrés et réutilisés pendant les révisions.
