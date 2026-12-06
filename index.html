@@ -186,6 +186,9 @@ const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2,10);
 const DAY = 86400000;
 const COLORS = ["#7c6cff","#4fd1c5","#ffb454","#ff6b81","#3ecf8e","#f472b6","#60a5fa"];
+const TYPES = {def:"déf", fact:"point clé", key:"phrase clé", arg:"arg + ex", hyp:"hypothèse", cmp:"comparaison", trap:"piège", mnemo:"mnémo", card:"carte"};
+const typeLabel = t => TYPES[t] || "carte";
+const TYPEFULL = {def:"DÉFINITION", fact:"POINT CLÉ", key:"PHRASE CLÉ", arg:"ARGUMENT + EXEMPLE", hyp:"HYPOTHÈSE", cmp:"COMPARAISON", trap:"PIÈGE À ÉVITER", mnemo:"MOYEN MNÉMOTECHNIQUE"};
 const CDN = "https://cdn.jsdelivr.net/npm";
 
 function load(){
@@ -250,6 +253,11 @@ function analyzeText(text, title){
     seenQ.add(k);
     cards.push({id:uid(), q:q.trim(), a:a.trim(), type:type||"def", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
   };
+  const ask = (base, a, type)=>{
+    let q = base, n = 2;
+    while(seenQ.has(q.toLowerCase().trim()) && n < 10){ q = base + " (" + n + ")"; n++; }
+    addCard(q, a, type);
+  };
   const isChapter = l =>
     /^#{1,4}\s+/.test(l) ||
     /^(chapitre|partie|section|module|leçon|unité|theme|thème)\b/i.test(l) ||
@@ -263,20 +271,52 @@ function analyzeText(text, title){
       continue;
     }
     if(!cur){ cur = {title: title || "Introduction", items:[]}; outline.push(cur); }
-    let m = line.match(/^(.{2,80}?)\s*[:：]\s*(.{3,})$/) || line.match(/^(.{2,80}?)\s*[=＝]\s*(.{3,})$/);
-    if(!m && /^(.{2,60}?)\s+[-–—]\s+(.{3,})$/.test(line)){
-      const dm = line.match(/^(.{2,60}?)\s+[-–—]\s+(.{3,})$/);
-      if(dm && dm[1].trim().split(" ").length <= 4 && !STOP.has(dm[1].trim().toLowerCase())) m = dm;
+    const richAdd = (txt)=>{
+      if(!txt || txt.length < 18) return;
+      const sub = cur.title || "ce chapitre";
+      if(/(attention|ne pas confondre|pi[eè]ge|erreur fr[eé]quente|m[eé]fiez[- ]vous|faux ami|[eé]viter de)/i.test(txt)){
+        ask("Dans « " + sub + " », quel piège à éviter ?", txt, "trap");
+      } else if(/(contrairement|[àa] la diff[eé]rence|alors que|tandis que|par opposition|\bcompar|diff[eé]rence entre|\bvs\b|plut[oô]t que)/i.test(txt)){
+        ask("Comparez les notions de « " + sub + " » : quelles différences ?", txt, "cmp");
+      } else if(/(hypoth[eè]se|supposons que|[eé]mettons l'hypoth[eè]se|si .{3,} alors)/i.test(txt)){
+        ask("Quelle hypothèse formuler pour « " + sub + " », et quelle conséquence ?", txt, "hyp");
+      } else if(/(par exemple|exemples?\s*:|\bex\s*:|illustr[eé]|concr[eè]tement|en pratique)/i.test(txt)){
+        ask("Argumentez avec un exemple concret : « " + sub + " »", txt, "arg");
+      } else if(/(point cl[eé]|phrase cl[eé]|[àa] retenir|l'essentiel|id[eé]e cl[eé])/i.test(txt)){
+        ask("Quelle phrase clé retenir de « " + sub + " » ?", txt, "key");
+      } else if(/\d/.test(txt) || /(cause|conséquence|rôle|fonction|permet|signifie|correspond|définit|contient|produit|compose|constitue|protège|est une|est un|est le|est la)/i.test(txt)){
+        const q = "Que retenir de : « " + txt.slice(0,90) + (txt.length>90?"…":"") + " » ?";
+        addCard(q, txt, "fact");
+      }
+    };
+    const META = /^(d[ée]finitions?|d[ée]f\.|points? cl[eé]s?|phrases? cl[eé]s?|attention|pi[eè]ges?|[àa] retenir|l'essentiel|exemples?|hypoth[èe]ses?|comparaisons?|remarques?|notes?)\s*[:\uff1a]\s*(.{3,})$/i;
+    const meta = line.match(META);
+    let m = null;
+    if(!meta){
+      m = line.match(/^(.{2,80}?)\s*[:\uff1a]\s*(.{3,})$/) || line.match(/^(.{2,80}?)\s*[=\uff1d]\s*(.{3,})$/);
+      if(!m && /^(.{2,60}?)\s+[-\u2013\u2014]\s+(.{3,})$/.test(line)){
+        const dm = line.match(/^(.{2,60}?)\s+[-\u2013\u2014]\s+(.{3,})$/);
+        if(dm && dm[1].trim().split(" ").length <= 4 && !STOP.has(dm[1].trim().toLowerCase())) m = dm;
+      }
     }
-    if(m && !STOP.has(m[1].trim().toLowerCase())){
+    if(meta){
+      cur.items.push(line);
+      const body = meta[2].trim(), lab = meta[1].toLowerCase();
+      if(/^(d[ée]finitions?|d[ée]f\.)/.test(lab)){
+        const dm = body.match(/^(.{3,70}?)\s+(est|sont|désigne|correspond à|se définit comme|représente)\s+(.{5,})$/i);
+        if(dm) addCard(dm[1].trim(), body, "def"); else richAdd(body);
+      }
+      else if(/^(pi[eè]ges?|attention)/.test(lab)) ask("Dans « " + (cur.title||"ce chapitre") + " », quel piège à éviter ?", body, "trap");
+      else if(/^hypoth[èe]ses?/.test(lab)) ask("Quelle hypothèse formuler pour « " + (cur.title||"ce chapitre") + " », et quelle conséquence ?", body, "hyp");
+      else if(/^exemples?/.test(lab)) ask("Argumentez avec un exemple concret : « " + (cur.title||"ce chapitre") + " »", body, "arg");
+      else if(/^comparaisons?/.test(lab)) ask("Comparez les notions de « " + (cur.title||"ce chapitre") + " » : quelles différences ?", body, "cmp");
+      else ask("Quelle phrase clé retenir de « " + (cur.title||"ce chapitre") + " » ?", body, "key");
+    } else if(m && !STOP.has(m[1].trim().toLowerCase())){
       cur.items.push("• " + m[1].trim() + " — " + m[2].trim());
       addCard(m[1].trim(), m[2].trim(), "def");
     } else if(line.length > 18){
       cur.items.push(line);
-      if(/\d/.test(line) || /(cause|conséquence|rôle|fonction|permet|signifie|correspond|définit|contient|produit|compose|constitue|protège|est une|est un|est le|est la)/i.test(line)){
-        const q = "Que retenir de : « " + line.slice(0,90) + (line.length>90?"…":"") + " » ?";
-        addCard(q, line, "fact");
-      }
+      richAdd(line);
     }
   }
   for(const ch of outline){
@@ -430,7 +470,7 @@ function tabCards(d){
   ${d.cards.length? d.cards.map(c=>`
     <div class="carditem">
       <div class="grow">
-        <div style="font-size:14px"><span class="type-b">${c.type==="def"?"déf":c.type==="fact"?"fait":c.type==="mnemo"?"mnémo":"carte"}</span>${esc(c.q)}</div>
+        <div style="font-size:14px"><span class="type-b">${typeLabel(c.type)}</span>${esc(c.q)}</div>
         <div class="muted" style="margin-top:3px">${esc(c.a).slice(0,140)}${c.a.length>140?"…":""}</div>
         <div class="muted" style="margin-top:5px;font-size:11px">facilité ${(c.ease||2.5).toFixed(2)} · ${c.due<=Date.now()?"à réviser":"prochaine : "+new Date(c.due).toLocaleDateString("fr-FR")}</div>
       </div>
@@ -555,8 +595,8 @@ function vStudy(){
   <header class="top"><button class="back" id="bk">✕</button><h1>${d?esc(d.name):"Révision"}</h1><span class="pill">${s.idx+1} / ${s.queue.length}</span></header>
   <div class="progress"><i style="width:${pct}%"></i></div>
   <div class="fcard-wrap"><div class="fcard ${s.flipped?"flip":""}" id="fc">
-    <div class="fface front"><span class="ftag">QUESTION · ${c.type==="def"?"définition":c.type==="fact"?"fait clé":c.type==="mnemo"?"mnémo":"carte"}</span><div class="fq">${esc(c.q)}</div><div class="muted" style="margin-top:16px;font-size:12px">Touchez pour révéler</div></div>
-    <div class="fface back"><span class="ftag" style="color:var(--acc2)">RÉPONSE</span><div class="fa">${esc(c.a)}</div></div>
+    <div class="fface front"><span class="ftag">QUESTION · ${typeLabel(c.type)}</span><div class="fq">${esc(c.q)}</div><div class="muted" style="margin-top:16px;font-size:12px">Touchez pour révéler</div></div>
+    <div class="fface back"><span class="ftag" style="color:var(--acc2)">${TYPEFULL[c.type]||"RÉPONSE"}</span><div class="fa">${esc(c.a)}</div></div>
   </div></div>
   <div class="row" style="padding:0 16px 8px"><button class="btn sec" id="tts">🔊 Écouter</button></div>
   <div class="factions ${s.flipped?"":"hidden"}" id="acts">
@@ -789,7 +829,7 @@ function aiGenerateModal(){
     if(hasKey){
       const out = await aiCall(
         "Tu es un professeur expert. Crée un cours de révision complet en français sur : " + desc +
-        '. Réponds STRICTEMENT en JSON : {"title":"...","chapters":[{"title":"...","points":["point détaillé"]}],"cards":[{"q":"question","a":"réponse"}]} — 4 à 6 chapitres, 3 à 6 points par chapitre, 12 à 20 cartes (définitions, faits clés, questions d\'examen).');
+        '. Structure chaque chapitre avec : des définitions précises, les points clés et phrases clés à retenir, des arguments illustrés d\'exemples concrets, des hypothèses avec leurs conséquences, des comparaisons entre notions proches, et des pièges à éviter (erreurs fréquentes). Réponds STRICTEMENT en JSON : {"title":"...","chapters":[{"title":"...","points":["point détaillé"]}],"cards":[{"q":"question","a":"réponse","type":"def|key|arg|hyp|cmp|trap"}]} — 4 à 6 chapitres, 3 à 6 points par chapitre, 12 à 20 cartes aux types variés (au moins un argument avec exemple et un piège à éviter au total).');
       if(out){
         try{
           const j = JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,""));
@@ -798,7 +838,7 @@ function aiGenerateModal(){
             deck.outline.push({title:ch.title||"Chapitre", items:(ch.points||[]).map(p=>"• "+p)});
           });
           (j.cards||[]).forEach(c=>{
-            deck.cards.push({id:uid(), q:c.q, a:c.a, type:"def", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
+            deck.cards.push({id:uid(), q:c.q, a:c.a, type:(TYPES[c.type]?c.type:"def"), box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
           });
           if(deck.cards.length){ S.decks.push(deck); save(); toast("Cours IA créé : "+deck.cards.length+" cartes ✨"); VIEW={name:"deck", id:deck.id, tab:"plan"}; render(); return; }
         }catch(e){}
@@ -864,7 +904,7 @@ function vExtract(){
     $("#x-prev").innerHTML = `
     <div class="card" style="border-color:var(--ok)">
       <b>✅ ${fresh.length} carte${fresh.length>1?"s":""} créée${fresh.length>1?"s":""}</b>
-      <div class="muted" style="margin-top:6px">${deck.outline.length} chapitre(s) · ${fresh.filter(c=>c.type==="def").length} définitions · ${fresh.filter(c=>c.type==="fact").length} faits clés · ${fresh.filter(c=>c.type==="mnemo").length} mnémotechniques</div>
+      <div class="muted" style="margin-top:6px">${deck.outline.length} chapitre(s) · ${[...new Set(fresh.map(c=>c.type))].map(t=>fresh.filter(c=>c.type===t).length+" "+(typeLabel(t))).join(" · ")}</div>
       <div style="margin-top:14px"><button class="btn" id="x-open">Ouvrir le cours</button></div>
     </div>`;
     $("#x-open").onclick = ()=>{ VIEW={name:"deck", id:deck.id, tab:"plan"}; render(); };
@@ -914,7 +954,7 @@ async function sendChat(){
   let answer = null;
   if(S.ai && S.ai.key){
     const ctx = S.decks.map(d=>"["+d.name+"]\n" + (d.fulltext||"") + "\n" + d.cards.map(c=>c.q+" => "+c.a).join("\n")).join("\n\n").slice(-7000);
-    answer = await aiCall("Tu es un professeur particulier bienveillant. Voici les cours de l'élève:\n"+ctx+"\n\nQuestion de l'élève: "+q+"\n\nRéponds en français, de façon claire et pédagogique (max 200 mots). Si la réponse ne figure pas dans les cours, dis-le et explique quand même avec tes connaissances générales.");
+    answer = await aiCall("Tu es un professeur particulier bienveillant. Voici les cours de l'élève:\n"+ctx+"\n\nQuestion de l'élève: "+q+"\n\nRéponds en français, de façon claire et pédagogique (max 250 mots). Méthode : donne la définition ou le point clé, argumente avec un exemple concret, ajoute une hypothèse ou une comparaison avec une notion proche si pertinent, et termine par un piège à éviter (erreur fréquente) quand il en existe un. Si la réponse ne figure pas dans les cours, dis-le et explique quand même avec tes connaissances générales.");
   }
   if(!answer){
     const toks = tokenize(q);
@@ -1042,7 +1082,7 @@ function vSettings(){
       ["Symbole chimique de l'or ?","Au"],["Plus long fleuve du monde ?","Le Nil (environ 6 650 km)"],
       ["Combien de cordes a une guitare classique ?","6"],["Langue la plus parlée au monde ?","L'anglais (1,5 milliard de locuteurs)"],
       ["En quelle année l'homme a-t-il marché sur la Lune ?","1969"],["Quel organe pompe le sang ?","Le cœur"]
-    ].map(([q,a])=>({id:uid(),q,a,type:"def",box:1,ease:2.5,reps:0,interval:0,due:Date.now(),hist:[]}))};
+    ].map(([q,a,, ,t])=>({id:uid(),q,a,type:t||"def",box:1,ease:2.5,reps:0,interval:0,due:Date.now(),hist:[]}))};
     S.decks.push(d); save(); toast("Paquet démo ajouté 🎓"); render();
   };
   $("#reset").onclick = ()=>{
@@ -1054,11 +1094,11 @@ function vSettings(){
 if(!S.decks.length && !localStorage.getItem("revizo-seen")){
   localStorage.setItem("revizo-seen","1");
   const d={id:uid(),name:"Bienvenue 🎓",color:COLORS[0],outline:[
-    {title:"Commencer en 30 secondes", items:["• Onglet Créer : importez un PDF, une photo de cours, ou collez vos notes","• L'app analyse tout : chapitres, définitions, faits clés, moyens mnémotechniques","• Révisez avec les flashcards, puis testez les 3 types de quiz","• Onglet Prof : posez vos questions sur le cours"]},
+    {title:"Commencer en 30 secondes", items:["• Onglet Créer : importez un PDF, une photo de cours, ou collez vos notes","• Cartes générées : définitions, points clés, arguments avec exemples, hypothèses, comparaisons, pièges à éviter, mnémotechniques","• Révisez avec les flashcards, puis testez les 3 types de quiz","• Onglet Prof : posez vos questions sur le cours"]},
     {title:"La répétition espacée intelligente", items:["• Chaque carte a son propre rythme (algorithme SM-2 adaptatif)","• Carte facile → revient plus tard ; carte difficile → revient vite","• Révisez quelques minutes chaque jour : le streak 🔥 vous motive"]}
   ],cards:[
     ["Comment importer mon cours ?","Onglet Créer : photo (OCR), PDF, Word, PowerPoint, audio ou notes collées. L'app extrait le texte et génère fiches et quiz."],
-    ["Comment fonctionne la répétition espacée ?","Algorithme SM-2 : chaque réponse adapte la facilité de la carte et la date de sa prochaine révision (1 j → 3 j → une semaine et plus)."],
+    ["Comment fonctionne la répétition espacée ?","Algorithme SM-2 : chaque réponse adapte la facilité de la carte et la date de sa prochaine révision (1 j → 3 j → une semaine et plus).",0,0,"key"],
     ["C'est quoi la carte mentale ?","Une vue schématique du cours : chapitres reliés au thème central, avec le nombre de points de chacun."],
     ["Comment réviser en audio ?","Dans une flashcard ou dans le cours, touchez 🔊 : le texte est lu à voix haute (synthèse vocale)."],
     ["Qui est le prof virtuel ?","L'onglet Prof répond à vos questions à partir de VOS cours. Connectez une clé API (Options) pour un vrai prof IA 24h/24."]
