@@ -6,7 +6,11 @@
 <meta name="theme-color" content="#0f1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<title>Revizo — Réviser efficacement</title>
+<title>Revizo v2 — Réviser efficacement</title>
+<script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js"></script>
 <style>
   :root{
     --bg:#0f1220; --bg2:#171b2e; --card:#1e2338; --card2:#262c47;
@@ -21,14 +25,13 @@
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif;
     overscroll-behavior-y:none;
   }
-  #app{max-width:520px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:76px}
+  #app{max-width:520px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:78px}
   .pad{padding:16px}
   h1{font-size:22px;margin:0 0 4px}
   h2{font-size:17px;margin:18px 0 8px}
+  h3{font-size:15px;margin:14px 0 6px}
   p{line-height:1.45}
   .muted{color:var(--muted);font-size:13px}
-
-  /* ---------- header ---------- */
   header.top{
     display:flex;align-items:center;gap:10px;padding:14px 16px 6px;
     position:sticky;top:0;background:linear-gradient(var(--bg) 70%,transparent);z-index:5;
@@ -38,8 +41,6 @@
     background:var(--bg2);color:var(--txt);font-size:17px;display:flex;align-items:center;justify-content:center;cursor:pointer;
   }
   header.top h1{flex:1;font-size:18px;margin:0}
-
-  /* ---------- bottom nav ---------- */
   nav.bottom{
     position:fixed;bottom:0;left:0;right:0;z-index:20;
     display:flex;justify-content:center;
@@ -53,8 +54,6 @@
   }
   nav.bottom button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
   nav.bottom button.on{color:var(--acc2)}
-
-  /* ---------- generic ---------- */
   .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px}
   .row{display:flex;align-items:center;gap:10px}
   .grow{flex:1;min-width:0}
@@ -70,15 +69,13 @@
     width:100%;background:var(--bg2);border:1px solid var(--line);border-radius:12px;
     color:var(--txt);padding:12px;font-size:15px;outline:none;font-family:inherit;
   }
-  textarea{min-height:150px;resize:vertical;line-height:1.5}
+  textarea{min-height:140px;resize:vertical;line-height:1.5}
   input:focus,textarea:focus{border-color:var(--acc)}
   label{font-size:13px;color:var(--muted);display:block;margin:12px 0 5px}
   .pill{font-size:11px;padding:3px 9px;border-radius:99px;background:var(--card2);color:var(--muted);border:1px solid var(--line)}
   .pill.acc{color:var(--acc2);border-color:var(--acc2)}
-  .empty{text-align:center;color:var(--muted);padding:40px 20px;font-size:14px}
+  .empty{text-align:center;color:var(--muted);padding:36px 20px;font-size:14px}
   .hidden{display:none !important}
-
-  /* ---------- dashboard ---------- */
   .hero{border-radius:20px;padding:18px;background:linear-gradient(135deg,#2a2f55,#1c2140 60%);border:1px solid var(--line)}
   .hero .big{font-size:34px;font-weight:800;line-height:1.1}
   .streak{display:flex;align-items:center;gap:8px;font-weight:700;color:var(--warn)}
@@ -89,15 +86,13 @@
   .deck .sub{font-size:12px;color:var(--muted);margin-top:2px}
   .due-badge{background:var(--acc);color:#fff;font-size:12px;font-weight:700;border-radius:99px;padding:4px 10px}
   .due-badge.zero{background:var(--card2);color:var(--muted)}
-
-  /* ---------- study ---------- */
   .progress{height:5px;background:var(--card2);border-radius:99px;overflow:hidden;margin:10px 16px 0}
   .progress i{display:block;height:100%;background:var(--acc2);transition:width .25s}
   .fcard-wrap{perspective:1200px;padding:16px;flex:1;display:flex}
   .fcard{
     position:relative;width:100%;border-radius:22px;background:var(--card);border:1px solid var(--line);
     display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
-    padding:28px 22px;min-height:340px;cursor:pointer;transition:transform .45s;transform-style:preserve-3d;
+    padding:28px 22px;min-height:320px;cursor:pointer;transition:transform .45s;transform-style:preserve-3d;
   }
   .fcard.flip{transform:rotateY(180deg)}
   .fface{
@@ -106,17 +101,14 @@
   }
   .fface.front{background:var(--card)}
   .fface.back{background:var(--card2);transform:rotateY(180deg);border:1px solid var(--acc)}
-  .fq{font-size:21px;font-weight:700;line-height:1.35}
-  .fa{font-size:19px;line-height:1.4;color:var(--acc2)}
+  .fq{font-size:20px;font-weight:700;line-height:1.35}
+  .fa{font-size:18px;line-height:1.4;color:var(--acc2)}
   .ftag{position:absolute;top:14px;left:16px;font-size:11px;color:var(--muted)}
   .factions{display:flex;gap:10px;padding:0 16px 14px}
   .factions button{flex:1}
-  .swipe-left{animation:sl .4s forwards}
-  .swipe-right{animation:sr .4s forwards}
-  @keyframes sl{to{transform:translateX(-130%) rotate(-14deg);opacity:0}}
-  @keyframes sr{to{transform:translateX(130%) rotate(14deg);opacity:0}}
-
-  /* ---------- quiz ---------- */
+  .tabs{display:flex;gap:6px;padding:6px 16px 0;flex-wrap:wrap}
+  .tabs button{background:var(--card);border:1px solid var(--line);color:var(--muted);border-radius:99px;padding:8px 14px;font-size:13px;cursor:pointer}
+  .tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
   .qchoices{display:flex;flex-direction:column;gap:10px;padding:8px 16px}
   .qchoices button{
     text-align:left;background:var(--card);border:1px solid var(--line);color:var(--txt);
@@ -125,8 +117,12 @@
   .qchoices button.good{background:rgba(62,207,142,.16);border-color:var(--ok)}
   .qchoices button.wrong{background:rgba(255,107,129,.14);border-color:var(--bad)}
   .qchoices button:disabled{cursor:default}
-
-  /* ---------- stats ---------- */
+  .src-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .src{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:16px 12px;cursor:pointer;text-align:center}
+  .src:active{transform:scale(.96)}
+  .src .ico{font-size:26px}
+  .src .t{font-weight:700;font-size:14px;margin-top:6px}
+  .src .d{font-size:11px;color:var(--muted);margin-top:3px;line-height:1.35}
   .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:13px}
   .stat .v{font-size:24px;font-weight:800}
@@ -135,8 +131,6 @@
   .bars .b{flex:1;background:linear-gradient(180deg,var(--acc),#5a4bd8);border-radius:6px 6px 3px 3px;min-height:3px;position:relative}
   .bars .b span{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:9.5px;color:var(--muted)}
   .bars-wrap{padding-bottom:22px}
-
-  /* ---------- toast / modal ---------- */
   .toast{
     position:fixed;bottom:96px;left:50%;transform:translateX(-50%) translateY(20px);
     background:var(--card2);border:1px solid var(--line);color:var(--txt);
@@ -144,11 +138,28 @@
   }
   .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   .modal-bg{position:fixed;inset:0;background:rgba(5,7,15,.7);z-index:40;display:flex;align-items:flex-end;justify-content:center}
-  .modal{background:var(--bg2);border:1px solid var(--line);border-radius:20px 20px 0 0;width:100%;max-width:520px;padding:18px 16px 26px}
+  .modal{background:var(--bg2);border:1px solid var(--line);border-radius:20px 20px 0 0;width:100%;max-width:520px;padding:18px 16px 26px;max-height:86dvh;overflow:auto}
   .modal h3{margin:0 0 4px;font-size:17px}
   .carditem{display:flex;gap:10px;align-items:flex-start;padding:11px;border-radius:12px;background:var(--card);border:1px solid var(--line);margin-bottom:8px}
   .carditem .del{background:none;border:none;color:var(--bad);font-size:16px;cursor:pointer;padding:2px 4px}
   .delbtn{background:none;border:1px solid var(--line);color:var(--bad);border-radius:11px;padding:11px;font-size:14px;width:100%;cursor:pointer;margin-top:8px}
+  .outline-ch{border-left:3px solid var(--acc);padding:6px 0 6px 12px;margin:12px 0}
+  .outline-ch .ch-t{font-weight:700;font-size:14.5px}
+  .outline-ch .it{font-size:13px;color:var(--muted);margin:5px 0 0;line-height:1.45}
+  .memo{background:rgba(124,108,255,.12);border:1px solid var(--acc);border-radius:12px;padding:10px 12px;font-size:13px;margin-top:8px}
+  .chat-msg{max-width:86%;padding:11px 14px;border-radius:16px;font-size:14.5px;line-height:1.5;margin-bottom:10px;white-space:pre-wrap;word-break:break-word}
+  .chat-msg.me{background:var(--acc);color:#fff;margin-left:auto;border-bottom-right-radius:5px}
+  .chat-msg.ai{background:var(--card);border:1px solid var(--line);border-bottom-left-radius:5px}
+  .chat-box{position:sticky;bottom:0;display:flex;gap:8px;padding:10px 16px;background:linear-gradient(transparent,var(--bg) 30%)}
+  .chat-box input{flex:1}
+  .rec-dot{width:10px;height:10px;border-radius:50%;background:var(--bad);display:inline-block;animation:pulse 1s infinite}
+  @keyframes pulse{50%{opacity:.3}}
+  .mindmap{width:100%;border-radius:16px;background:var(--bg2);border:1px solid var(--line)}
+  .mm-node{cursor:pointer}
+  .mm-node:hover rect{stroke:var(--acc2)}
+  .type-b{font-size:10px;color:var(--acc2);border:1px solid var(--acc2);border-radius:99px;padding:1px 7px;margin-right:6px}
+  .spin{display:inline-block;width:14px;height:14px;border:2px solid var(--muted);border-top-color:var(--acc2);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
@@ -156,25 +167,24 @@
 <nav class="bottom"><div class="inner">
   <button data-nav="home" class="on"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg>Accueil</button>
   <button data-nav="stats"><svg viewBox="0 0 24 24"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-8"/><path d="M22 20H2"/></svg>Stats</button>
-  <button data-nav="import"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg>Notes</button>
+  <button data-nav="create"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>Créer</button>
+  <button data-nav="chat"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 1 0-3.1 6.3L21 21l-1-3.6A8 8 0 0 0 21 12Z"/><path d="M8.5 11h7"/><path d="M8.5 14h4"/></svg>Prof</button>
   <button data-nav="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2Z"/></svg>Options</button>
 </div></nav>
 <div class="toast" id="toast"></div>
-
 <script>
 "use strict";
-/* ================= état & persistance ================= */
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2,10);
 const DAY = 86400000;
-const INTERVALS = [0, 1, 3, 7, 14, 30];           // jours — boîte 1..6 → J+1, J+3, J+7, J+14, J+30
 const COLORS = ["#7c6cff","#4fd1c5","#ffb454","#ff6b81","#3ecf8e","#f472b6","#60a5fa"];
+const CDN = "https://cdn.jsdelivr.net/npm";
 
 function load(){
-  try{ return JSON.parse(localStorage.getItem("revizo")) || null; }
-  catch(e){ return null; }
+  try{ return JSON.parse(localStorage.getItem("revizo")) || null; }catch(e){ return null; }
 }
-let S = load() || { decks:[], log:{}, streak:{count:0,last:null} };
+let S = load() || { v:2, decks:[], log:{}, streak:{count:0,last:null}, ai:null, chat:[] };
+S.v = 2;
 function save(){ localStorage.setItem("revizo", JSON.stringify(S)); }
 
 const todayKey = (d=new Date()) => d.toISOString().slice(0,10);
@@ -182,171 +192,340 @@ function touchLog(ok){
   const k = todayKey();
   S.log[k] = S.log[k] || {r:0,c:0};
   S.log[k].r++; if(ok) S.log[k].c++;
-  const yest = new Date(Date.now()-DAY);
-  if(S.streak.last === k) {}
-  else if(S.streak.last === todayKey(yest) || S.streak.last === null && S.log[k].r===1 && Object.keys(S.log).length===1) S.streak.count++;
-  else if(S.streak.last === null) S.streak.count = 1;
-  else S.streak.count = 1;
-  S.streak.last = k;
+  if(S.streak.last !== k){
+    const yest = todayKey(new Date(Date.now()-DAY));
+    S.streak.count = (S.streak.last === yest) ? S.streak.count+1 : 1;
+    S.streak.last = k;
+  }
   save();
 }
 const deckDue = d => d.cards.filter(c => c.due <= Date.now()).length;
 const totalDue = () => S.decks.reduce((n,d)=>n+deckDue(d),0);
 const totalCards = () => S.decks.reduce((n,d)=>n+d.cards.length,0);
 
-/* ================= routeur ================= */
+function schedule(card, ok, ms){
+  card.ease = card.ease || 2.5;
+  card.reps = card.reps || 0;
+  card.interval = card.interval || 0;
+  card.hist = card.hist || [];
+  card.hist.push({t:Date.now(), ok:!!ok});
+  const q = ok ? (ms && ms < 7000 ? 5 : 4) : 2;
+  if(q < 3){
+    card.reps = 0;
+    card.interval = 0;
+    card.ease = Math.max(1.3, card.ease - 0.2);
+    card.due = Date.now() + 10*60000;
+    card.box = 1;
+  } else {
+    card.reps++;
+    card.ease = Math.max(1.3, Math.min(2.8, card.ease + (0.1 - (5-q)*(0.08+(5-q)*0.02))));
+    card.interval = card.reps===1 ? 1 : card.reps===2 ? 3 : Math.round(Math.max(3,card.interval) * card.ease);
+    card.due = Date.now() + card.interval*DAY;
+    card.box = Math.min(6, 1 + Math.floor(Math.log(Math.max(1,card.interval))/Math.log(2.2)));
+  }
+}
+
+const STOP = new Set(("le la les un une des de du au aux et ou où à en dans sur pour par que qui quoi dont ce cet cette ces " +
+ "son sa ses leur leurs est sont était étaient être avoir a ont plus moins avec sans comme il elle ils elles on nous vous je tu " +
+ "se ne pas non oui si alors donc car mais très aussi tout tous toute toutes autre autres même entre chez vers depuis pendant " +
+ "avant après sous lors cela ça ainsi lorsque puis ensuite enfin or ni").split(" "));
+const esc = s => String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function analyzeText(text, title){
+  const lines = text.split(/\n+/).map(l=>l.replace(/\s+/g," ").trim()).filter(l=>l.length>1);
+  const outline = [];
+  const cards = [];
+  const seenQ = new Set();
+  const addCard = (q,a,type)=>{
+    const k = (q||"").toLowerCase().trim();
+    if(!q || !a || seenQ.has(k)) return;
+    seenQ.add(k);
+    cards.push({id:uid(), q:q.trim(), a:a.trim(), type:type||"def", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
+  };
+  const isChapter = l =>
+    /^#{1,4}\s+/.test(l) ||
+    /^(chapitre|partie|section|module|leçon|unité|theme|thème)\b/i.test(l) ||
+    /^(\d+|[IVXLC]+)[.)]\s+\S/.test(l) ||
+    (l.length <= 64 && !/[.!?:;]$/.test(l) && l.split(" ").length <= 9 && l === l.toUpperCase() && /[A-ZÀ-Ý]{2,}/.test(l));
+  let cur = null;
+  for(const line of lines){
+    if(isChapter(line)){
+      cur = {title: line.replace(/^#{1,4}\s+/,""), items:[]};
+      outline.push(cur);
+      continue;
+    }
+    if(!cur){ cur = {title: title || "Introduction", items:[]}; outline.push(cur); }
+    let m = line.match(/^(.{2,80}?)\s*[:：]\s*(.{3,})$/) || line.match(/^(.{2,80}?)\s*[=＝]\s*(.{3,})$/);
+    if(!m && /^(.{2,60}?)\s+[-–—]\s+(.{3,})$/.test(line)){
+      const dm = line.match(/^(.{2,60}?)\s+[-–—]\s+(.{3,})$/);
+      if(dm && dm[1].trim().split(" ").length <= 4 && !STOP.has(dm[1].trim().toLowerCase())) m = dm;
+    }
+    if(m && !STOP.has(m[1].trim().toLowerCase())){
+      cur.items.push("• " + m[1].trim() + " — " + m[2].trim());
+      addCard(m[1].trim(), m[2].trim(), "def");
+    } else if(line.length > 18){
+      cur.items.push(line);
+      if(/\d/.test(line) || /(cause|conséquence|rôle|fonction|permet|signifie|correspond|définit|contient|produit|compose|constitue|protège|est une|est un|est le|est la)/i.test(line)){
+        const q = "Que retenir de : « " + line.slice(0,90) + (line.length>90?"…":"") + " » ?";
+        addCard(q, line, "fact");
+      }
+    }
+  }
+  for(const ch of outline){
+    const keys = ch.items.map(i=> (i.match(/^•\s*(.+?)\s+—/) || [])[1]).filter(Boolean);
+    if(keys.length >= 3){
+      const letters = keys.map(k=>k.charAt(0).toUpperCase()).join("");
+      ch.mnemo = "Retenir « " + letters + " » : " + keys.slice(0,6).map(k=>k.charAt(0).toUpperCase()).join(" · ") +
+        " (" + keys.slice(0,3).join(", ") + "…)";
+      addCard("Comment retenir les notions de « " + ch.title.slice(0,50) + " » ?", ch.mnemo, "mnemo");
+    }
+  }
+  for(let i=outline.length-1;i>=0;i--){ if(!outline[i].items.length) outline.splice(i,1); }
+  if(!outline.length) outline.push({title: title||"Cours", items: lines.slice(0,40).map(l=> l.length>18 ? l : "• "+l)});
+  return {outline, cards};
+}
+
+function tokenize(t){
+  return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"")
+    .split(/[^a-z0-9]+/).filter(w=>w.length>2 && !STOP.has(w));
+}
+function pickKeyword(sentence){
+  const ws = sentence.split(/\s+/).map(w=>w.replace(/[^\wÀ-ÿ'-]/g,"")).filter(Boolean);
+  const cands = ws.filter(w=>w.length>=5 && !STOP.has(w.toLowerCase()));
+  cands.sort((a,b)=>b.length-a.length);
+  return cands[0] || null;
+}
+
+function mkQCM(c, pool){
+  const wrongs = pool.filter(x=>x.id!==c.id && x.a!==c.a).sort(()=>Math.random()-.5).slice(0,3).map(x=>x.a);
+  return {mode:"qcm", card:c, choices:[...wrongs, c.a].sort(()=>Math.random()-.5), answer:c.a};
+}
+function mkVF(c, pool){
+  const other = pool.filter(x=>x.id!==c.id);
+  const lie = other.length ? other[Math.floor(Math.random()*other.length)].a : null;
+  const truth = Math.random() < 0.5 || !lie;
+  return {mode:"vf", card:c, statement: truth ? c.a : lie, answer: truth};
+}
+function mkTrou(c, pool){
+  const rx = w => new RegExp("\\b" + w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&") + "\\b","i");
+  const kw = pickKeyword(c.a) || pickKeyword(c.q) || c.a.split(/\s+/)[0];
+  const blanked = c.a.replace(rx(kw), "␣␣␣");
+  const wrongs = [];
+  const allWords = pool.flatMap(x=>tokenize(x.a)).filter(w=>w!==kw.toLowerCase() && w.length>4);
+  for(const w of allWords.sort(()=>Math.random()-.5)){
+    if(!wrongs.includes(w) && w !== kw.toLowerCase()) wrongs.push(w);
+    if(wrongs.length>=3) break;
+  }
+  return {mode:"trou", card:c, text: blanked, kw, choices:[...wrongs, kw].sort(()=>Math.random()-.5), answer:kw};
+}
+
 let VIEW = {name:"home"};
-let session = null;   // session d'étude en cours
+let session = null;
 const app = $("#app");
 
 function render(){
+  stopSpeak();
+  const n = VIEW.name;
   document.querySelectorAll("nav.bottom button").forEach(b=>{
-    b.classList.toggle("on", b.dataset.nav===VIEW.name || (VIEW.name==="deck"&&b.dataset.nav==="home") || (VIEW.name==="study"&&b.dataset.nav==="home") || (VIEW.name==="quiz"&&b.dataset.nav==="home"));
+    const bn = b.dataset.nav;
+    b.classList.toggle("on", bn===n || ((n==="deck"||n==="study"||n==="quiz"||n==="extract")&&bn==="home"));
   });
   window.scrollTo(0,0);
-  if(VIEW.name==="home") vHome();
-  else if(VIEW.name==="deck") vDeck();
-  else if(VIEW.name==="study") vStudy();
-  else if(VIEW.name==="quiz") vQuiz();
-  else if(VIEW.name==="stats") vStats();
-  else if(VIEW.name==="import") vImport();
-  else if(VIEW.name==="settings") vSettings();
+  if(n==="home") vHome();
+  else if(n==="deck") vDeck();
+  else if(n==="study") vStudy();
+  else if(n==="quiz") vQuiz();
+  else if(n==="stats") vStats();
+  else if(n==="create") vCreate();
+  else if(n==="extract") vExtract();
+  else if(n==="chat") vChat();
+  else if(n==="settings") vSettings();
 }
 document.querySelectorAll("nav.bottom button").forEach(b=>b.onclick=()=>{ VIEW={name:b.dataset.nav}; session=null; render(); });
 
 function toast(msg){
   const t=$("#toast"); t.textContent=msg; t.classList.add("show");
-  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2200);
+  clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),2600);
 }
-const esc = s => s.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function modal(html){
+  stopSpeak();
+  const bg=document.createElement("div"); bg.className="modal-bg"; bg.id="mbg";
+  bg.innerHTML='<div class="modal">'+html+'</div>';
+  bg.onclick = e=>{ if(e.target===bg) closeModal(); };
+  document.body.appendChild(bg);
+}
+function closeModal(){ const m=$("#mbg"); if(m) m.remove(); }
 
-/* ================= accueil ================= */
 function vHome(){
   const due = totalDue();
   app.innerHTML = `
-  <header class="top"><h1>Revizo</h1><span class="pill acc">${due} à réviser</span></header>
+  <header class="top"><h1>Revizo <span class="pill acc">v2</span></h1><span class="pill">${totalCards()} cartes</span></header>
   <div class="pad">
     <div class="hero">
       <div class="row" style="justify-content:space-between">
-        <div>
-          <div class="muted">Cartes à réviser aujourd'hui</div>
-          <div class="big">${due}</div>
-        </div>
+        <div><div class="muted">Cartes à réviser aujourd'hui</div><div class="big">${due}</div></div>
         <div class="streak">🔥 <span style="font-size:26px">${S.streak.count}</span><span class="muted" style="font-weight:500">jour${S.streak.count>1?"s":""}</span></div>
       </div>
-      ${due>0 ? `<button class="btn" style="margin-top:14px" id="go-study">▶ Commencer la révision</button>`
-              : `<p class="muted" style="margin:12px 0 0">Tout est à jour ! 🎉 Importez des notes ou créez des cartes pour continuer.</p>`}
+      ${due>0 ? '<button class="btn" style="margin-top:14px" id="go-study">▶ Commencer la révision intelligente</button>'
+              : '<p class="muted" style="margin:12px 0 0">Tout est à jour ! 🎉 Importez un cours pour continuer.</p>'}
     </div>
     <div class="row" style="margin-top:14px;gap:10px">
-      <div style="flex:1"><button class="btn sec" id="go-import">＋ Depuis mes notes</button></div>
-      <div style="flex:1"><button class="btn sec" id="go-newdeck">📁 Nouveau paquet</button></div>
+      <div style="flex:1"><button class="btn sec" id="go-create">📥 Importer un cours</button></div>
+      <div style="flex:1"><button class="btn sec" id="go-quiz">🎯 Quiz express</button></div>
     </div>
     <h2>Mes paquets</h2>
-    <div id="decks">${S.decks.length? S.decks.map(deckRow).join("") : `<div class="empty">Aucun paquet pour l'instant.<br>Collez vos notes dans l'onglet « Notes » ✍️</div>`}</div>
+    <div id="decks">${S.decks.length? S.decks.map(deckRow).join("") : '<div class="empty">Aucun paquet.<br>Onglet « Créer » → importez un PDF, une photo ou collez vos notes ✍️</div>'}</div>
   </div>`;
   if($("#go-study")) $("#go-study").onclick = startStudyAll;
-  $("#go-import").onclick = ()=>{ VIEW={name:"import"}; render(); };
-  $("#go-newdeck").onclick = newDeckModal;
-  document.querySelectorAll("[data-deck]").forEach(el=>{
-    el.onclick = ()=>{ VIEW={name:"deck", id:el.dataset.deck}; render(); };
-  });
+  if($("#go-quiz")) $("#go-quiz").onclick = quizExpress;
+  $("#go-create").onclick = ()=>{ VIEW={name:"create"}; render(); };
+  document.querySelectorAll("[data-deck]").forEach(el=>{ el.onclick = ()=>{ VIEW={name:"deck", id:el.dataset.deck, tab:"cards"}; render(); }; });
 }
 function deckRow(d){
   const due = deckDue(d);
-  return `<div class="deck" data-deck="${d.id}">
-    <span class="dot" style="background:${d.color}"></span>
-    <div class="grow"><div class="name">${esc(d.name)}</div>
-    <div class="sub">${d.cards.length} carte${d.cards.length>1?"s":""}</div></div>
-    <span class="due-badge ${due?"":"zero"}">${due}</span>
-  </div>`;
+  return '<div class="deck" data-deck="'+d.id+'"><span class="dot" style="background:'+d.color+'"></span>' +
+    '<div class="grow"><div class="name">'+esc(d.name)+'</div><div class="sub">'+d.cards.length+' carte'+(d.cards.length>1?"s":"")+(d.outline?" · cours structuré":"")+'</div></div>' +
+    '<span class="due-badge '+(due?"":"zero")+'">'+due+'</span></div>';
 }
-function newDeckModal(){
-  modal(`<h3>Nouveau paquet</h3>
-    <label>Nom</label><input id="m-name" placeholder="Ex : Histoire — Chapitre 3">
-    <button class="btn" style="margin-top:16px" id="m-ok">Créer</button>`);
-  $("#m-ok").onclick = ()=>{
-    const n = $("#m-name").value.trim();
-    if(!n) return toast("Donnez un nom au paquet");
-    S.decks.push({id:uid(), name:n, color:COLORS[S.decks.length%COLORS.length], cards:[]});
-    save(); closeModal(); VIEW={name:"home"}; render();
-  };
+function quizExpress(){
+  const now=Date.now();
+  const pool=[];
+  S.decks.forEach(d=>d.cards.forEach(c=>{ if(c.due<=now) pool.push(c); }));
+  if(pool.length<4 && totalCards()>=4){ S.decks.forEach(d=>d.cards.forEach(c=>pool.push(c))); }
+  if(pool.length<4){ toast("Il faut au moins 4 cartes"); return; }
+  const modes=["qcm","vf","trou"];
+  const items=[...pool].sort(()=>Math.random()-.5).slice(0,10).map((c,i)=>{ const m=modes[i%3]; return m==="qcm"?mkQCM(c,pool):m==="vf"?mkVF(c,pool):mkTrou(c,pool); });
+  session={mode:"quiz", deck:null, items, idx:0, ok:0, label:"Quiz express"};
+  VIEW={name:"quiz"}; render();
 }
 
-/* ================= détail paquet ================= */
 function vDeck(){
   const d = S.decks.find(x=>x.id===VIEW.id);
   if(!d){ VIEW={name:"home"}; return render(); }
-  const due = deckDue(d);
+  const tab = VIEW.tab || "cards";
+  const tabs = [["cards","🃏 Cartes"],["quiz","🎯 Quiz"],["plan","🗺️ Carte mentale"],["cours","📖 Cours"]];
   app.innerHTML = `
   <header class="top"><button class="back" id="bk">‹</button><h1>${esc(d.name)}</h1><span class="dot" style="background:${d.color};width:12px;height:12px;border-radius:50%"></span></header>
-  <div class="pad">
-    <div class="row" style="gap:10px">
-      <button class="btn" id="st">▶ Réviser (${due})</button>
-      <button class="btn sec" id="qz" style="flex:0 0 auto">🎯 Quiz</button>
-    </div>
-    <div class="row" style="margin-top:10px;gap:10px">
-      <button class="btn sec" id="addc">＋ Ajouter une carte</button>
-    </div>
-    <h2>Cartes (${d.cards.length})</h2>
-    ${d.cards.length? d.cards.map(c=>`
-      <div class="carditem">
-        <div class="grow">
-          <div style="font-weight:600;font-size:14px">${esc(c.q)}</div>
-          <div class="muted" style="margin-top:3px">${esc(c.a)}</div>
-          <div class="muted" style="margin-top:5px;font-size:11px">Boîte ${c.box||1} · ${c.due<=Date.now()?"à réviser":"prochaine révision : "+new Date(c.due).toLocaleDateString("fr-FR")}</div>
-        </div>
-        <button class="del" data-del="${c.id}">✕</button>
-      </div>`).join("") : `<div class="empty">Paquet vide — ajoutez une carte ou importez des notes.</div>`}
-    <button class="delbtn" id="deld">🗑 Supprimer ce paquet</button>
-  </div>`;
+  <div class="tabs">${tabs.map(t=>'<button data-tab="'+t[0]+'" class="'+(tab===t[0]?"on":"")+'">'+t[1]+'</button>').join("")}</div>
+  <div class="pad" id="tabbody">${tab==="cards"?tabCards(d):tab==="quiz"?tabQuiz(d):tab==="plan"?tabPlan(d):tabCours(d)}</div>`;
   $("#bk").onclick = ()=>{ VIEW={name:"home"}; render(); };
-  $("#st").onclick = ()=> startStudy(d);
-  $("#qz").onclick = ()=> startQuiz(d);
-  $("#addc").onclick = ()=> addCardModal(d);
-  document.querySelectorAll("[data-del]").forEach(b=> b.onclick=()=>{
-    d.cards = d.cards.filter(c=>c.id!==b.dataset.del); save(); render();
+  document.querySelectorAll("[data-tab]").forEach(b=> b.onclick=()=>{ VIEW.tab=b.dataset.tab; render(); });
+  bindDeck(d, tab);
+}
+function tabCards(d){
+  const due = deckDue(d);
+  return `
+  <div class="row" style="gap:10px;margin-bottom:10px">
+    <button class="btn" id="st">▶ Réviser (${due})</button>
+    <button class="btn sec" id="addc" style="flex:0 0 auto">＋</button>
+  </div>
+  ${d.cards.length? d.cards.map(c=>`
+    <div class="carditem">
+      <div class="grow">
+        <div style="font-size:14px"><span class="type-b">${c.type==="def"?"déf":c.type==="fact"?"fait":c.type==="mnemo"?"mnémo":"carte"}</span>${esc(c.q)}</div>
+        <div class="muted" style="margin-top:3px">${esc(c.a).slice(0,140)}${c.a.length>140?"…":""}</div>
+        <div class="muted" style="margin-top:5px;font-size:11px">facilité ${(c.ease||2.5).toFixed(2)} · ${c.due<=Date.now()?"à réviser":"prochaine : "+new Date(c.due).toLocaleDateString("fr-FR")}</div>
+      </div>
+      <button class="del" data-del="${c.id}">✕</button>
+    </div>`).join("") : '<div class="empty">Paquet vide.</div>'}
+  <button class="delbtn" id="deld">🗑 Supprimer ce paquet</button>`;
+}
+function tabQuiz(d){
+  return `
+  <p class="muted" style="margin-top:2px">Choisissez un type de quiz — 10 questions tirées de vos ${d.cards.length} cartes.</p>
+  <button class="btn" id="q-qcm">📋 QCM (choix multiples)</button>
+  <div style="height:10px"></div>
+  <button class="btn sec" id="q-vf">✅❌ Vrai ou Faux</button>
+  <div style="height:10px"></div>
+  <button class="btn sec" id="q-trou">✏️ Texte à trous</button>
+  <div style="height:10px"></div>
+  <button class="btn sec" id="q-mix">🎲 Quiz mélangé</button>`;
+}
+function tabPlan(d){
+  if(!d.outline || !d.outline.length) return '<div class="empty">La carte mentale nécessite un cours structuré.<br>Importez un document via l\'onglet Créer.</div>';
+  const chs = d.outline.slice(0,12);
+  const W=500, H=Math.max(300, chs.length*64+60);
+  const cx=W/2, cy=90, R=Math.min(150, 60+chs.length*7);
+  let svg = '<svg class="mindmap" viewBox="0 0 '+W+' '+H+'" xmlns="http://www.w3.org/2000/svg">';
+  chs.forEach((ch,i)=>{
+    const ang = (Math.PI * i / Math.max(1,chs.length-1)) * 1.15 + Math.PI*0.92;
+    const nx = Math.max(95, Math.min(W-95, cx + R*2.0*Math.cos(ang)));
+    const ny = Math.max(60, Math.min(H-40, cy + R*Math.sin(ang)*1.1 + 40));
+    svg += '<line x1="'+cx+'" y1="'+cy+'" x2="'+nx+'" y2="'+ny+'" stroke="#2e3554" stroke-width="1.5"/>';
   });
-  $("#deld").onclick = ()=>{
-    if(!confirm("Supprimer le paquet « "+d.name+" » et toutes ses cartes ?")) return;
+  svg += '<g><rect x="'+(cx-72)+'" y="'+(cy-24)+'" width="144" height="48" rx="14" fill="#7c6cff"/>' +
+    '<text x="'+cx+'" y="'+(cy+5)+'" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">'+esc(d.name.slice(0,18))+'</text></g>';
+  chs.forEach((ch,i)=>{
+    const ang = (Math.PI * i / Math.max(1,chs.length-1)) * 1.15 + Math.PI*0.92;
+    const nx = Math.max(95, Math.min(W-95, cx + R*2.0*Math.cos(ang)));
+    const ny = Math.max(60, Math.min(H-40, cy + R*Math.sin(ang)*1.1 + 40));
+    const t = esc(ch.title.length>24 ? ch.title.slice(0,23)+"…" : ch.title);
+    svg += '<g class="mm-node" data-ch="'+i+'">' +
+      '<rect x="'+(nx-80)+'" y="'+(ny-22)+'" width="160" height="44" rx="12" fill="#1e2338" stroke="#2e3554"/>' +
+      '<text x="'+nx+'" y="'+(ny-6)+'" text-anchor="middle" fill="#eef0fa" font-size="10.5" font-weight="600">'+t+'</text>' +
+      '<text x="'+nx+'" y="'+(ny+9)+'" text-anchor="middle" fill="#9aa1c0" font-size="8.5">'+ch.items.length+' points</text></g>';
+  });
+  svg += '</svg>';
+  return svg + '<p class="muted" style="text-align:center;font-size:12px">Touchez un chapitre pour voir son contenu</p>';
+}
+function tabCours(d){
+  if(!d.outline) return '<div class="empty">Aucun cours structuré pour ce paquet.</div>';
+  return `
+  <button class="btn sec" id="tts-course">🔊 Écouter le cours (synthèse vocale)</button>
+  <div style="height:12px"></div>
+  ${d.outline.map((ch,i)=>`
+    <div class="outline-ch" id="ch-${i}">
+      <div class="ch-t">${esc(ch.title)}</div>
+      ${ch.items.map(it=>'<div class="it">'+esc(it)+'</div>').join("")}
+      ${ch.mnemo?'<div class="memo">🧠 '+esc(ch.mnemo)+'</div>':''}
+    </div>`).join("")}`;
+}
+function bindDeck(d, tab){
+  if($("#st")) $("#st").onclick = ()=> startStudy(d);
+  if($("#addc")) $("#addc").onclick = ()=> addCardModal(d);
+  if($("#deld")) $("#deld").onclick = ()=>{
+    if(!confirm("Supprimer « "+d.name+" » et toutes ses cartes ?")) return;
     S.decks = S.decks.filter(x=>x.id!==d.id); save(); VIEW={name:"home"}; render();
   };
+  if(tab==="quiz"){
+    if($("#q-qcm")) $("#q-qcm").onclick = ()=> startQuiz(d,"qcm");
+    if($("#q-vf")) $("#q-vf").onclick = ()=> startQuiz(d,"vf");
+    if($("#q-trou")) $("#q-trou").onclick = ()=> startQuiz(d,"trou");
+    if($("#q-mix")) $("#q-mix").onclick = ()=> startQuiz(d,"mix");
+  }
+  if(tab==="plan"){
+    document.querySelectorAll(".mm-node").forEach(n=> n.onclick=()=>{
+      VIEW.tab="cours"; render();
+      setTimeout(()=>{ const el=$("#ch-"+n.dataset.ch); if(el){ el.scrollIntoView({behavior:"smooth",block:"start"}); } },150);
+    });
+  }
+  if(tab==="cours"){
+    const btn=$("#tts-course");
+    if(btn) btn.onclick = ()=>{
+      const full = d.outline.map(ch=>ch.title+". "+ch.items.join(". ")).join(". ").slice(0,4000);
+      speak(full);
+      btn.textContent="🔊 Lecture en cours… (toucher pour arrêter)";
+      btn.onclick = ()=>{ stopSpeak(); render(); };
+    };
+  }
 }
 function addCardModal(d){
-  modal(`<h3>Nouvelle carte</h3>
-    <label>Question / Recto</label><textarea id="m-q" style="min-height:70px"></textarea>
-    <label>Réponse / Verso</label><textarea id="m-a" style="min-height:70px"></textarea>
-    <button class="btn" style="margin-top:16px" id="m-ok">Ajouter</button>`);
+  modal('<h3>Nouvelle carte</h3><label>Question / Recto</label><textarea id="m-q" style="min-height:60px"></textarea>' +
+    '<label>Réponse / Verso</label><textarea id="m-a" style="min-height:60px"></textarea>' +
+    '<button class="btn" style="margin-top:14px" id="m-ok">Ajouter</button>');
   $("#m-ok").onclick = ()=>{
     const q=$("#m-q").value.trim(), a=$("#m-a").value.trim();
     if(!q||!a) return toast("Question et réponse requises");
-    d.cards.push({id:uid(), q, a, box:1, due:Date.now(), hist:[]});
-    save(); closeModal(); render(); toast("Carte ajoutée ✅");
+    d.cards.push({id:uid(), q, a, type:"def", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
+    save(); closeModal(); render();
   };
 }
 
-/* ================= répétition espacée ================= */
-function schedule(card, ok){
-  card.hist = card.hist || [];
-  card.hist.push({t:Date.now(), ok:!!ok});
-  if(ok){
-    card.box = Math.min((card.box||1)+1, 6);
-    card.due = Date.now() + INTERVALS[card.box-1]*DAY;
-  } else {
-    card.box = 1;
-    card.due = Date.now() + 10*60000; // +10 minutes
-  }
-}
-function pickDue(deck){
-  const now = Date.now();
-  let due = deck.cards.filter(c=>c.due<=now);
-  // priorité : les plus en retard d'abord
-  due.sort((a,b)=>a.due-b.due);
-  return due;
-}
 function startStudy(deck){
-  let due = pickDue(deck);
+  const now=Date.now();
+  const due = deck.cards.filter(c=>c.due<=now).sort((a,b)=>a.due-b.due);
   if(!due.length){ toast("Rien à réviser ici — revenez plus tard !"); return; }
-  session = {mode:"study", deck, queue:due.slice(), idx:0, done:0, ok:0, flipped:false};
+  session = {mode:"study", deck, queue:due.map(c=>({card:c,deck})), idx:0, done:0, ok:0, flipped:false, t0:0};
   VIEW={name:"study"}; render();
 }
 function startStudyAll(){
@@ -355,40 +534,38 @@ function startStudyAll(){
   S.decks.forEach(d=> d.cards.forEach(c=>{ if(c.due<=now) all.push({card:c, deck:d}); }));
   if(!all.length){ toast("Rien à réviser 🎉"); return; }
   all.sort((a,b)=>a.card.due-b.card.due);
-  session = {mode:"study", deck:null, queue:all, idx:0, done:0, ok:0, flipped:false};
+  session = {mode:"study", deck:null, queue:all, idx:0, done:0, ok:0, flipped:false, t0:0};
   VIEW={name:"study"}; render();
 }
-
-/* ================= vue révision (flashcards) ================= */
 function vStudy(){
   const s = session;
-  if(!s || s.idx >= s.queue.length){ return endStudy(); }
+  if(!s || s.idx >= s.queue.length) return endStudy();
   const item = s.queue[s.idx];
   const c = item.card, d = item.deck;
-  const pct = Math.round(s.done/(s.done + s.queue.length - s.idx) *100) || 0;
+  const pct = Math.round(s.idx/(s.queue.length)*100);
   app.innerHTML = `
   <header class="top"><button class="back" id="bk">✕</button><h1>${d?esc(d.name):"Révision"}</h1><span class="pill">${s.idx+1} / ${s.queue.length}</span></header>
   <div class="progress"><i style="width:${pct}%"></i></div>
   <div class="fcard-wrap"><div class="fcard ${s.flipped?"flip":""}" id="fc">
-    <div class="fface front"><span class="ftag">QUESTION</span><div class="fq">${esc(c.q)}</div><div class="muted" style="margin-top:18px;font-size:12px">Touchez pour révéler</div></div>
+    <div class="fface front"><span class="ftag">QUESTION · ${c.type==="def"?"définition":c.type==="fact"?"fait clé":c.type==="mnemo"?"mnémo":"carte"}</span><div class="fq">${esc(c.q)}</div><div class="muted" style="margin-top:16px;font-size:12px">Touchez pour révéler</div></div>
     <div class="fface back"><span class="ftag" style="color:var(--acc2)">RÉPONSE</span><div class="fa">${esc(c.a)}</div></div>
   </div></div>
+  <div class="row" style="padding:0 16px 8px"><button class="btn sec" id="tts">🔊 Écouter</button></div>
   <div class="factions ${s.flipped?"":"hidden"}" id="acts">
     <button class="btn bad" id="no">✗ À revoir</button>
     <button class="btn ok" id="yes">✓ Je savais</button>
   </div>`;
   $("#bk").onclick = ()=>{ VIEW={name:"home"}; session=null; render(); };
-  $("#fc").onclick = ()=>{ s.flipped=!s.flipped; render(); };
-  if($("#acts")) $("#acts").classList.remove("hidden");
+  $("#fc").onclick = ()=>{ if(!s.flipped){ s.flipped=true; s.t0=Date.now(); render(); } };
+  $("#tts").onclick = ()=> speak(s.flipped ? c.a : c.q);
   $("#yes").onclick = ()=> answer(c, true);
   $("#no").onclick  = ()=> answer(c, false);
   function answer(card, ok){
-    schedule(card, ok); touchLog(ok);
+    schedule(card, ok, s.t0 ? Date.now()-s.t0 : 0);
+    touchLog(ok);
     s.done++; if(ok) s.ok++;
     s.idx++; s.flipped=false;
-    if(!ok && s.mode==="study"){
-      s.queue.push({card, deck:item.deck}); // revenir à la fin de la session
-    }
+    if(!ok) s.queue.push(item);
     save(); render();
   }
 }
@@ -397,95 +574,293 @@ function endStudy(){
   const pct = s&&s.done? Math.round(s.ok/s.done*100):0;
   app.innerHTML = `
   <header class="top"><h1>Session terminée 🎉</h1></header>
-  <div class="pad">
-    <div class="card" style="text-align:center;padding:30px 16px">
-      <div class="big" style="font-size:44px;font-weight:800">${pct}%</div>
-      <div class="muted" style="margin:6px 0 2px">de réussite</div>
-      <div class="muted">${s?s.done:0} carte${s&&s.done>1?"s":""} révisée${s&&s.done>1?"s":""}</div>
-      <div style="margin-top:20px"><button class="btn" id="home">Retour à l'accueil</button></div>
-    </div>
-  </div>`;
+  <div class="pad"><div class="card" style="text-align:center;padding:30px 16px">
+    <div style="font-size:44px;font-weight:800">${pct}%</div>
+    <div class="muted" style="margin:6px 0 2px">de réussite · ${s?s.done:0} carte${s&&s.done>1?"s":""} révisée${s&&s.done>1?"s":""}</div>
+    <div class="muted" style="margin-top:8px">L'algorithme a reprogrammé vos prochaines révisions aux moments optimaux 🧠</div>
+    <div style="margin-top:20px"><button class="btn" id="home">Retour à l'accueil</button></div>
+  </div></div>`;
   $("#home").onclick = ()=>{ VIEW={name:"home"}; render(); };
 }
 
-/* ================= quiz QCM ================= */
-function startQuiz(deck){
+function startQuiz(deck, qmode){
   const pool = deck.cards;
   if(pool.length < 4){ toast("Il faut au moins 4 cartes pour un quiz"); return; }
   const order = [...pool].sort(()=>Math.random()-.5).slice(0, Math.min(10, pool.length));
-  session = {mode:"quiz", deck, items:order.map(c=>mkQ(c,pool)), idx:0, ok:0};
+  const modes = qmode==="mix" ? ["qcm","vf","trou"] : null;
+  const items = order.map((c,i)=>{
+    const m = modes ? modes[i%3] : qmode;
+    return m==="qcm"?mkQCM(c,pool):m==="vf"?mkVF(c,pool):mkTrou(c,pool);
+  });
+  session = {mode:"quiz", deck, items, idx:0, ok:0, label:qmode==="qcm"?"QCM":qmode==="vf"?"Vrai/Faux":qmode==="trou"?"Texte à trous":"Quiz mélangé"};
   VIEW={name:"quiz"}; render();
-}
-function mkQ(c, pool){
-  const wrongs = pool.filter(x=>x.id!==c.id).sort(()=>Math.random()-.5).slice(0,3).map(x=>x.a);
-  const choices = [...wrongs, c.a].sort(()=>Math.random()-.5);
-  return {card:c, choices, answer:c.a};
 }
 function vQuiz(){
   const s=session;
   if(!s || s.idx>=s.items.length){
-    const pct = s? Math.round(s.ok/s.items.length*100):0;
+    const pct = s&&s.items.length? Math.round(s.ok/s.items.length*100):0;
     app.innerHTML = `
-    <header class="top"><h1>Quiz terminé 🎯</h1></header>
+    <header class="top"><h1>${s?esc(s.label||"Quiz"):"Quiz"} terminé 🎯</h1></header>
     <div class="pad"><div class="card" style="text-align:center;padding:30px 16px">
       <div style="font-size:44px;font-weight:800">${s?s.ok:0}/${s?s.items.length:0}</div>
       <div class="muted" style="margin:4px 0 16px">bonnes réponses (${pct}%)</div>
       <button class="btn" id="again">Refaire un quiz</button>
       <div style="margin-top:10px"><button class="btn sec" id="home">Accueil</button></div>
     </div></div>`;
-    $("#again").onclick = ()=> startQuiz(S.decks.find(d=>d.id===s.deck.id)||S.decks[0]);
+    $("#again").onclick = ()=>{ const d=s.deck; session=null; if(d) startQuiz(d,"mix"); else quizExpress(); };
     $("#home").onclick = ()=>{ VIEW={name:"home"}; session=null; render(); };
     return;
   }
   const it = s.items[s.idx];
+  let qhtml, choicesHtml;
+  if(it.mode==="qcm"){
+    qhtml = esc(it.card.q);
+    choicesHtml = it.choices.map((ch,i)=>'<button data-i="'+i+'">'+esc(ch)+'</button>').join("");
+  } else if(it.mode==="vf"){
+    qhtml = '« '+esc(it.card.q)+' »<br><br><span style="color:var(--acc2)">'+esc(it.statement)+'</span>';
+    choicesHtml = '<button data-v="1">✅ Vrai</button><button data-v="0">❌ Faux</button>';
+  } else {
+    qhtml = 'Complétez :<br><br>'+esc(it.text);
+    choicesHtml = it.choices.map((ch,i)=>'<button data-i="'+i+'">'+esc(ch)+'</button>').join("");
+  }
   app.innerHTML = `
-  <header class="top"><button class="back" id="bk">✕</button><h1>${esc(s.deck.name)}</h1><span class="pill">${s.idx+1} / ${s.items.length}</span></header>
-  <div class="pad"><div class="card" style="background:linear-gradient(135deg,#2a2f55,#1c2140)">
-    <div class="muted" style="font-size:11px;margin-bottom:8px">QUESTION</div>
-    <div style="font-size:19px;font-weight:700;line-height:1.35">${esc(it.card.q)}</div>
+  <header class="top"><button class="back" id="bk">✕</button><h1>${s.deck?esc(s.deck.name):(s.label||"Quiz")}</h1><span class="pill">${s.idx+1} / ${s.items.length}</span></header>
+  <div class="pad"><div class="card" id="qcard" style="background:linear-gradient(135deg,#2a2f55,#1c2140)">
+    <div class="muted" style="font-size:11px;margin-bottom:8px">${it.mode==="qcm"?"QCM":it.mode==="vf"?"VRAI OU FAUX":"TEXTE À TROUS"}</div>
+    <div style="font-size:17px;font-weight:600;line-height:1.4">${qhtml}</div>
   </div></div>
-  <div class="qchoices" id="qs">
-    ${it.choices.map((ch,i)=>`<button data-i="${i}">${esc(ch)}</button>`).join("")}
-  </div>`;
+  <div class="qchoices" id="qs">${choicesHtml}</div>`;
   $("#bk").onclick = ()=>{ VIEW={name:"home"}; session=null; render(); };
   document.querySelectorAll("#qs button").forEach(b=> b.onclick=()=>{
-    const good = it.choices[+b.dataset.i] === it.answer;
+    let good;
+    if(it.mode==="vf"){ good = (+b.dataset.v === (it.answer?1:0)); }
+    else { good = it.choices[+b.dataset.i] === it.answer; }
     document.querySelectorAll("#qs button").forEach(x=>{
       x.disabled = true;
-      if(x.textContent === it.answer) x.classList.add("good");
+      const isAns = it.mode==="vf" ? (+x.dataset.v === (it.answer?1:0)) : (x.textContent === it.answer);
+      if(isAns) x.classList.add("good");
       else if(x===b) x.classList.add("wrong");
     });
-    schedule(it.card, good); touchLog(good);
+    document.querySelector("#qcard div:last-child").innerHTML =
+      esc(it.card.q)+'<br><br><span style="color:var(--acc2)">'+esc(it.card.a)+'</span>';
+    schedule(it.card, good, 0); touchLog(good);
     if(good) s.ok++;
     s.idx++;
-    setTimeout(render, 900);
+    setTimeout(render, 1100);
   });
 }
 
-/* ================= import depuis notes ================= */
-function vImport(){
+function vCreate(){
   app.innerHTML = `
-  <header class="top"><h1>Depuis mes notes</h1></header>
+  <header class="top"><h1>Créer un cours</h1></header>
   <div class="pad">
-    <p class="muted" style="margin-top:0">Collez vos cours : l'app détecte automatiquement les paires <b>terme — définition</b>. Formats reconnus :</p>
-    <div class="card" style="font-size:12.5px;color:var(--muted);line-height:1.7;margin-bottom:12px">
-      <code>Chute de Rome : 476</code><br>
-      <code>Photosynthèse = réaction qui…</code><br>
-      <code>Q: Quelle est l'unité ? A: le newton</code><br>
-      <code>mitose - division cellulaire</code><br>
-      <code>tableau | colonne | ligne</code><br>
-      <code>DTO; Data Transfer Object</code>
+    <p class="muted" style="margin-top:0">Scannez, importez ou générez — l'app s'occupe de tout.</p>
+    <div class="src-grid">
+      <div class="src" id="s-photo"><div class="ico">📸</div><div class="t">Photo</div><div class="d">Prends en photo tes cours manuscrits ou polycopiés (OCR)</div></div>
+      <div class="src" id="s-doc"><div class="ico">📄</div><div class="t">Document</div><div class="d">Importe PDF, Word ou PowerPoint</div></div>
+      <div class="src" id="s-audio"><div class="ico">🎙️</div><div class="t">Audio</div><div class="d">Enregistre ton prof et obtiens un cours complet</div></div>
+      <div class="src" id="s-ai"><div class="ico">✨</div><div class="t">Génération IA</div><div class="d">Décris simplement ce que tu veux apprendre</div></div>
+      <div class="src" id="s-notes" style="grid-column:1/-1"><div class="ico">✍️</div><div class="t">Coller mes notes</div><div class="d">Colle ton texte : chaque ligne « terme : définition » devient une carte</div></div>
     </div>
-    <label>Paquet cible</label>
-    <select id="decksel">${S.decks.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join("")}</select>
-    <label>Ou nom d'un nouveau paquet</label>
-    <input id="newdeck" placeholder="Laisser vide pour utiliser le paquet choisi">
-    <label>Mes notes</label>
-    <textarea id="notes" placeholder="Collez ici votre cours, vos définitions, vos formules…"></textarea>
-    <button class="btn" style="margin-top:14px" id="gen">✨ Générer les cartes</button>
-    <div id="preview"></div>
+    <input type="file" id="file-img" accept="image/*" capture="environment" class="hidden">
+    <input type="file" id="file-doc" accept=".pdf,.docx,.pptx,.txt,.md" class="hidden">
   </div>`;
-  $("#gen").onclick = generate;
+  $("#s-notes").onclick = ()=>{ VIEW={name:"extract", text:"", src:"notes"}; render(); };
+  $("#s-photo").onclick = ()=> $("#file-img").click();
+  $("#s-doc").onclick   = ()=> $("#file-doc").click();
+  $("#s-audio").onclick = startRecording;
+  $("#s-ai").onclick    = aiGenerateModal;
+  $("#file-img").onchange = e=>{ const f=e.target.files[0]; if(f) ocrImage(f); };
+  $("#file-doc").onchange = e=>{ const f=e.target.files[0]; if(f) readDoc(f); };
+}
+
+async function readDoc(file){
+  toast("Lecture de "+file.name+"…");
+  const ext = (file.name.split(".").pop()||"").toLowerCase();
+  try{
+    let text = "";
+    if(ext==="pdf"){
+      if(!window.pdfjsLib) throw new Error("pdf.js indisponible (connexion requise)");
+      pdfjsLib.GlobalWorkerOptions.workerSrc = CDN+"/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+      const buf = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({data:buf}).promise;
+      const parts = [];
+      for(let p=1;p<=pdf.numPages;p++){
+        const page = await pdf.getPage(p);
+        const tc = await page.getTextContent();
+        parts.push(tc.items.map(i=>i.str).join(" "));
+        toast("PDF : page "+p+"/"+pdf.numPages+"…");
+      }
+      text = parts.join("\n");
+    } else if(ext==="docx"){
+      if(!window.mammoth) throw new Error("mammoth indisponible (connexion requise)");
+      const r = await mammoth.extractRawText({arrayBuffer: await file.arrayBuffer()});
+      text = r.value;
+    } else if(ext==="pptx"){
+      if(!window.JSZip) throw new Error("JSZip indisponible (connexion requise)");
+      const zip = await JSZip.loadAsync(await file.arrayBuffer());
+      const slides = Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort();
+      const parts=[];
+      for(const s of slides){
+        const xml = await zip.files[s].async("string");
+        const ts = xml.match(/<a:t>([^<]*)<\/a:t>/g) || [];
+        parts.push(ts.map(t=>t.replace(/<\/?a:t>/g,"")).join("\n"));
+      }
+      text = parts.join("\n");
+    } else {
+      text = await file.text();
+    }
+    if(!text || text.replace(/\s/g,"").length < 20) throw new Error("texte non trouvé dans ce fichier");
+    VIEW = {name:"extract", text, src:file.name};
+    render();
+  }catch(err){ toast("Échec : "+err.message); }
+}
+
+async function ocrImage(file){
+  toast("📸 Analyse de l'image… (10 à 40 s)");
+  try{
+    if(!window.Tesseract) throw new Error("OCR indisponible (connexion requise)");
+    const worker = await Tesseract.createWorker("fra");
+    const res = await worker.recognize(file);
+    await worker.terminate();
+    const text = res.data.text || "";
+    if(text.replace(/\s/g,"").length < 10) throw new Error("peu de texte détecté");
+    VIEW = {name:"extract", text, src:"Photo"};
+    render();
+  }catch(err){ toast("OCR : "+err.message); }
+}
+
+let rec = null;
+function startRecording(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){
+    modal('<h3>🎙️ Enregistrement</h3><p class="muted">La dictée en direct n\'est pas disponible dans ce navigateur. Astuce iPhone : utilisez le micro-clavier (🎤 à côté de la barre d\'espace) pour dicter dans « Coller mes notes ».</p><button class="btn" id="m-cls">OK</button>');
+    $("#m-cls").onclick = closeModal;
+    return;
+  }
+  rec = new SR();
+  rec.continuous = true; rec.interimResults = true; rec.lang = "fr-FR";
+  let finalText = "";
+  modal('<h3><span class="rec-dot"></span> Enregistrement en cours…</h3>' +
+    '<div id="rec-live" class="muted" style="min-height:80px;margin:12px 0;font-size:13px;line-height:1.5">Parlez clairement près du micro…</div>' +
+    '<button class="btn ok" id="rec-stop">■ Terminer et analyser</button>');
+  rec.onresult = e=>{
+    let interim = "";
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      if(e.results[i].isFinal) finalText += e.results[i][0].transcript + "\n";
+      else interim += e.results[i][0].transcript;
+    }
+    const el = $("#rec-live");
+    if(el) el.textContent = (finalText + " " + interim).slice(-600);
+  };
+  rec.onerror = ()=> toast("Erreur micro — vérifiez les autorisations");
+  try{ rec.start(); }catch(e){}
+  $("#rec-stop").onclick = ()=>{
+    try{ rec.stop(); }catch(e){}
+    closeModal();
+    const text = finalText.trim();
+    if(text.length < 20){ toast("Trop peu de contenu capté"); return; }
+    VIEW = {name:"extract", text, src:"Enregistrement audio"};
+    render();
+  };
+}
+
+function aiGenerateModal(){
+  const hasKey = !!(S.ai && S.ai.key);
+  modal('<h3>✨ Génération IA</h3>' +
+    '<label>Décris ce que tu veux apprendre</label>' +
+    '<textarea id="ai-desc" placeholder="Ex : les bases de la comptabilité, le système solaire, la Seconde Guerre mondiale…"></textarea>' +
+    (hasKey ? '<p class="muted" style="margin:10px 0 0">Mode IA actif ('+esc(S.ai.provider)+') — génération complète du cours.</p>'
+            : '<p class="muted" style="margin:10px 0 0">Sans clé API : je crée un plan de travail structuré. Pour une génération complète par IA, ajoutez une clé dans Options.</p>') +
+    '<button class="btn" style="margin-top:14px" id="ai-go">Générer</button>');
+  $("#ai-go").onclick = async ()=>{
+    const desc = $("#ai-desc").value.trim();
+    if(!desc) return toast("Décrivez d'abord le sujet");
+    closeModal();
+    toast("Génération…");
+    if(hasKey){
+      const out = await aiCall(
+        "Tu es un professeur expert. Crée un cours de révision complet en français sur : " + desc +
+        '. Réponds STRICTEMENT en JSON : {"title":"...","chapters":[{"title":"...","points":["point détaillé"]}],"cards":[{"q":"question","a":"réponse"}]} — 4 à 6 chapitres, 3 à 6 points par chapitre, 12 à 20 cartes (définitions, faits clés, questions d\'examen).');
+      if(out){
+        try{
+          const j = JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,""));
+          const deck = {id:uid(), name:(j.title||desc).slice(0,60), color:COLORS[S.decks.length%COLORS.length], cards:[], outline:[]};
+          (j.chapters||[]).forEach(ch=>{
+            deck.outline.push({title:ch.title||"Chapitre", items:(ch.points||[]).map(p=>"• "+p)});
+          });
+          (j.cards||[]).forEach(c=>{
+            deck.cards.push({id:uid(), q:c.q, a:c.a, type:"def", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
+          });
+          if(deck.cards.length){ S.decks.push(deck); save(); toast("Cours IA créé : "+deck.cards.length+" cartes ✨"); VIEW={name:"deck", id:deck.id, tab:"plan"}; render(); return; }
+        }catch(e){}
+        toast("Réponse IA illisible — mode local utilisé");
+      } else toast("IA indisponible — mode local utilisé");
+    }
+    const words = desc.split(/[,;.]/).map(w=>w.trim()).filter(w=>w.length>2);
+    const deck = {id:uid(), name:desc.slice(0,60), color:COLORS[S.decks.length%COLORS.length], cards:[], outline:
+      [{title:"Plan de travail : "+desc.slice(0,50), items:words.slice(0,8).map(w=>"• À couvrir : "+w)}]};
+    words.slice(0,6).forEach(w=> deck.cards.push({id:uid(), q:"Objectif : "+w, a:"À compléter avec tes notes (importez un document pour générer les cartes)", type:"fact", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]}));
+    S.decks.push(deck); save();
+    VIEW={name:"deck", id:deck.id, tab:"plan"}; render();
+  };
+}
+async function aiCall(prompt){
+  if(!S.ai || !S.ai.key) return null;
+  const isOA = S.ai.provider === "openai";
+  const url = isOA ? "https://api.openai.com/v1/chat/completions" : "https://api.mistral.ai/v1/chat/completions";
+  const model = isOA ? "gpt-4o-mini" : "mistral-small-latest";
+  try{
+    const r = await fetch(url, {
+      method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+S.ai.key},
+      body: JSON.stringify({model, messages:[{role:"user", content:prompt}], temperature:0.6})
+    });
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const j = await r.json();
+    return j.choices[0].message.content;
+  }catch(e){ return null; }
+}
+
+function vExtract(){
+  const t = VIEW.text || "";
+  app.innerHTML = `
+  <header class="top"><button class="back" id="bk">‹</button><h1>Texte extrait</h1><span class="pill">${esc((VIEW.src||"").slice(0,14))}</span></header>
+  <div class="pad">
+    <div class="muted" style="margin-bottom:8px">${t.split(/\s+/).length} mots extraits</div>
+    <textarea id="x-text" style="min-height:200px">${esc(t)}</textarea>
+    <label>Paquet cible</label>
+    <select id="x-deck">${S.decks.map(d=>'<option value="'+d.id+'">'+esc(d.name)+'</option>').join("")}</select>
+    <label>Ou nom d'un nouveau paquet</label>
+    <input id="x-new" placeholder="Laisser vide pour utiliser le paquet choisi">
+    <button class="btn" style="margin-top:14px" id="x-go">🧠 Analyser et créer (cours structuré + fiches)</button>
+    <div id="x-prev" style="margin-top:14px"></div>
+  </div>`;
+  $("#bk").onclick = ()=>{ VIEW={name:"create"}; render(); };
+  $("#x-go").onclick = ()=>{
+    const text = $("#x-text").value;
+    const manual = parseNotes(text);
+    const an = analyzeText(text, $("#x-new").value.trim() || "");
+    let deckName = $("#x-new").value.trim();
+    let deck = deckName
+      ? (S.decks.find(d=>d.name===deckName) || (()=>{ const nd={id:uid(),name:deckName,color:COLORS[S.decks.length%COLORS.length],cards:[],outline:[]}; S.decks.push(nd); return nd; })())
+      : S.decks.find(d=>d.id===$("#x-deck").value);
+    if(!deck){ deck = {id:uid(), name:"Mes notes", color:COLORS[0], cards:[], outline:[]}; S.decks.push(deck); }
+    if(!deck.outline || !deck.outline.length) deck.outline = an.outline;
+    deck.fulltext = ((deck.fulltext||"") + "\n" + text).slice(-40000);
+    const existing = new Set(deck.cards.map(c=>c.q.toLowerCase()));
+    const fresh = an.cards.concat(manual.filter(c=>!an.cards.some(x=>x.q.toLowerCase()===c.q.toLowerCase())))
+      .filter(c=>!existing.has(c.q.toLowerCase()));
+    deck.cards.push(...fresh.map(c=>({id:uid(), q:c.q, a:c.a, type:c.type||"def", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]})));
+    save();
+    $("#x-prev").innerHTML = `
+    <div class="card" style="border-color:var(--ok)">
+      <b>✅ ${fresh.length} carte${fresh.length>1?"s":""} créée${fresh.length>1?"s":""}</b>
+      <div class="muted" style="margin-top:6px">${deck.outline.length} chapitre(s) · ${fresh.filter(c=>c.type==="def").length} définitions · ${fresh.filter(c=>c.type==="fact").length} faits clés · ${fresh.filter(c=>c.type==="mnemo").length} mnémotechniques</div>
+      <div style="margin-top:14px"><button class="btn" id="x-open">Ouvrir le cours</button></div>
+    </div>`;
+    $("#x-open").onclick = ()=>{ VIEW={name:"deck", id:deck.id, tab:"plan"}; render(); };
+  };
 }
 function parseNotes(text){
   const lines = text.split(/\n+/).map(l=>l.trim()).filter(l=>l.length>2);
@@ -501,37 +876,82 @@ function parseNotes(text){
   }
   return out;
 }
-function generate(){
-  const cards = parseNotes($("#notes").value);
-  const prev = $("#preview");
-  if(!cards.length){ prev.innerHTML = `<div class="empty" style="padding:20px">Aucune carte détectée 😕<br>Ajoutez « : » ou « = » ou « - » entre le terme et sa définition.</div>`; return; }
-  let deckName = $("#newdeck").value.trim();
-  let deck = deckName
-    ? (S.decks.find(d=>d.name===deckName) || (()=>{ const nd={id:uid(),name:deckName,color:COLORS[S.decks.length%COLORS.length],cards:[]}; S.decks.push(nd); return nd; })())
-    : S.decks.find(d=>d.id===$("#decksel").value);
-  if(!deck){ deck = {id:uid(), name:"Mes notes", color:COLORS[0], cards:[]}; S.decks.push(deck); }
-  const existing = new Set(deck.cards.map(c=>c.q.toLowerCase()));
-  const fresh = cards.filter(c=>!existing.has(c.q.toLowerCase()));
-  deck.cards.push(...fresh.map(c=>({id:uid(), q:c.q, a:c.a, box:1, due:Date.now(), hist:[]})));
-  save();
-  prev.innerHTML = `
-  <div class="card" style="margin-top:16px;border-color:var(--ok)">
-    <b>✅ ${fresh.length} carte${fresh.length>1?"s":""} ajoutée${fresh.length>1?"s":""} au paquet « ${esc(deck.name)} »</b>
-    ${cards.length-fresh.length? `<div class="muted" style="margin-top:4px">${cards.length-fresh.length} doublon(s) ignoré(s)</div>`:""}
-    <div style="margin-top:14px"><button class="btn" id="go-deck">Ouvrir le paquet</button></div>
+
+function vChat(){
+  app.innerHTML = `
+  <header class="top"><h1>Prof particulier 🎓</h1><span class="pill">${(S.ai&&S.ai.key)?"IA connectée":"mode local"}</span></header>
+  <div class="pad" id="chatlog" style="padding-bottom:0">
+    ${S.chat.length? S.chat.map(m=>'<div class="chat-msg '+(m.r==="me"?"me":"ai")+'">'+esc(m.t)+'</div>').join("")
+      : '<div class="empty">Pose n\'importe quelle question sur tes cours.<br>Je connais tout ton contenu 📚</div>'}
+  </div>
+  <div class="chat-box">
+    <input id="chat-in" placeholder="Pose ta question…">
+    <button class="btn" style="width:auto;padding:12px 18px" id="chat-go">➤</button>
   </div>`;
-  $("#go-deck").onclick = ()=>{ VIEW={name:"deck", id:deck.id}; render(); };
-  $("#notes").value="";
+  const log = $("#chatlog");
+  log.scrollTop = log.scrollHeight;
+  $("#chat-go").onclick = sendChat;
+  $("#chat-in").onkeydown = e=>{ if(e.key==="Enter") sendChat(); };
+}
+async function sendChat(){
+  const inp = $("#chat-in");
+  const q = inp.value.trim();
+  if(!q) return;
+  inp.value = "";
+  S.chat.push({r:"me", t:q});
+  save(); render();
+  const log = $("#chatlog");
+  log.insertAdjacentHTML("beforeend", '<div class="chat-msg ai" id="chat-pending"><span class="spin"></span></div>');
+  log.scrollTop = log.scrollHeight;
+  let answer = null;
+  if(S.ai && S.ai.key){
+    const ctx = S.decks.map(d=>"["+d.name+"]\n" + (d.fulltext||"") + "\n" + d.cards.map(c=>c.q+" => "+c.a).join("\n")).join("\n\n").slice(-7000);
+    answer = await aiCall("Tu es un professeur particulier bienveillant. Voici les cours de l'élève:\n"+ctx+"\n\nQuestion de l'élève: "+q+"\n\nRéponds en français, de façon claire et pédagogique (max 200 mots). Si la réponse ne figure pas dans les cours, dis-le et explique quand même avec tes connaissances générales.");
+  }
+  if(!answer){
+    const toks = tokenize(q);
+    const scored = [];
+    S.decks.forEach(d=>d.cards.forEach(c=>{
+      const hay = tokenize(c.q+" "+c.a);
+      const sc = toks.reduce((n,t)=> n + (hay.includes(t)?1:0), 0);
+      if(sc>0) scored.push({c,d,sc});
+    }));
+    scored.sort((a,b)=>b.sc-a.sc);
+    if(scored.length){
+      const top = scored.slice(0,3);
+      answer = "D'après ton cours" + (top[0].d.name ? " (« "+top[0].d.name+" »)" : "") + " :\n\n" +
+        top.map(x=>"❓ "+x.c.q+"\n💡 "+x.c.a).join("\n\n") +
+        "\n\n💡 Ces points sont liés à ta question. Un exercice est disponible dans l'onglet Quiz du paquet.";
+    } else {
+      answer = "Je n'ai rien trouvé sur ce thème dans tes cours importés.\n\nImporte le chapitre concerné (onglet Créer → PDF, photo, notes…) et je pourrai t'expliquer précisément. Astuce : reformule avec les mots exacts de ton cours.";
+    }
+  }
+  S.chat.push({r:"ai", t:answer});
+  if(S.chat.length>60) S.chat = S.chat.slice(-60);
+  save(); render();
 }
 
-/* ================= stats ================= */
+let speaking = false;
+function speak(text){
+  try{
+    if(!window.speechSynthesis) return toast("Synthèse vocale indisponible");
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text.slice(0,1200));
+    u.lang = "fr-FR"; u.rate = 1;
+    u.onend = ()=>{ speaking=false; };
+    speechSynthesis.speak(u);
+    speaking = true;
+  }catch(e){ toast("Lecture impossible"); }
+}
+function stopSpeak(){ try{ if(window.speechSynthesis) speechSynthesis.cancel(); speaking=false; }catch(e){} }
+
 function vStats(){
   const keys = [...Array(7)].map((_,i)=>todayKey(new Date(Date.now()-(6-i)*DAY)));
   const days = keys.map(k=>S.log[k]||{r:0,c:0});
   const max = Math.max(1, ...days.map(d=>d.r));
   const total = Object.values(S.log).reduce((a,d)=>({r:a.r+d.r,c:a.c+d.c}),{r:0,c:0});
   const acc = total.r? Math.round(total.c/total.r*100):0;
-  const mastered = S.decks.reduce((n,d)=>n+d.cards.filter(c=>(c.box||1)>=5).length,0);
+  const mastered = S.decks.reduce((n,d)=>n+d.cards.filter(c=>(c.interval||0)>=7).length,0);
   const labels = ["D","L","M","M","J","V","S"];
   app.innerHTML = `
   <header class="top"><h1>Statistiques</h1></header>
@@ -539,47 +959,45 @@ function vStats(){
     <div class="stat-grid">
       <div class="stat"><div class="v">${S.streak.count}</div><div class="l">🔥 jours de streak</div></div>
       <div class="stat"><div class="v">${acc}%</div><div class="l">🎯 précision globale</div></div>
-      <div class="stat"><div class="v">${total.r}</div><div class="l">cartes révisées</div></div>
+      <div class="stat"><div class="v">${total.r}</div><div class="l">réponses données</div></div>
       <div class="stat"><div class="v">${totalCards()}</div><div class="l">cartes au total</div></div>
     </div>
     <h2>7 derniers jours</h2>
     <div class="card bars-wrap">
-      <div class="bars">
-        ${days.map((d,i)=>`<div class="b" style="height:${Math.round(d.r/max*100)}%" title="${d.r}"><span>${labels[new Date(keys[i]).getDay()]}</span></div>`).join("")}
-      </div>
+      <div class="bars">${days.map((d,i)=>'<div class="b" style="height:'+Math.round(d.r/max*100)+'%"><span>'+labels[new Date(keys[i]).getDay()]+'</span></div>').join("")}</div>
     </div>
-    <h2>Répartition (boîtes Leitner)</h2>
+    <h2>Mémorisation à long terme</h2>
     <div class="card">
-      ${(()=>{ const boxes=[1,2,3,4,5,6]; const tot=Math.max(1,totalCards());
-        return boxes.map(b=>{ const n=S.decks.reduce((n,d)=>n+d.cards.filter(c=>(c.box||1)===b).length,0);
-        return `<div class="row" style="margin:8px 0">
-          <span class="pill" style="width:58px;text-align:center">Boîte ${b}</span>
-          <div class="grow" style="height:8px;background:var(--card2);border-radius:99px;overflow:hidden">
-            <div style="height:100%;width:${Math.round(n/tot*100)}%;background:${b>=5?"var(--ok)":b===1?"var(--bad)":"var(--acc)"}"></div>
-          </div>
-          <span class="muted" style="font-size:12px;width:26px;text-align:right">${n}</span>
-        </div>`; }).join(""); })()}
-      <div class="muted" style="margin-top:10px">🎓 ${mastered} carte(s) maîtrisée(s) (boîtes 4-5)</div>
+      <div style="font-weight:700;font-size:15px">🎓 ${mastered} carte(s) solidement mémorisée(s)</div>
+      <div class="muted" style="margin-top:4px">L'algorithme SM-2 adapte l'intervalle de chaque carte à votre facilité réelle : plus une carte est facile pour vous, plus elle revient tard.</div>
+      <div style="margin-top:12px">
+      ${(()=>{ const buckets=[["≤ 1 j",c=>(c.interval||0)<=1],["2-6 j",c=>(c.interval||0)>1&&(c.interval||0)<7],["1-3 sem",c=>(c.interval||0)>=7&&(c.interval||0)<21],["> 3 sem",c=>(c.interval||0)>=21]];
+        const tot=Math.max(1,totalCards());
+        return buckets.map(b=>{ const n=S.decks.reduce((n,d)=>n+d.cards.filter(b[1]).length,0);
+        return '<div class="row" style="margin:8px 0"><span class="pill" style="width:70px;text-align:center">'+b[0]+'</span>' +
+          '<div class="grow" style="height:8px;background:var(--card2);border-radius:99px;overflow:hidden"><div style="height:100%;width:'+Math.round(n/tot*100)+'%;background:var(--acc)"></div></div>' +
+          '<span class="muted" style="font-size:12px;width:30px;text-align:right">'+n+'</span></div>'; }).join(""); })()}
+      </div>
     </div>
   </div>`;
 }
 
-/* ================= options ================= */
 function vSettings(){
   app.innerHTML = `
   <header class="top"><h1>Options</h1></header>
   <div class="pad">
     <div class="card">
-      <h2 style="margin-top:0">Méthode</h2>
-      <p class="muted" style="font-size:13px">
-        Revizo utilise la <b>répétition espacée</b> (boîtes de Leitner) : une carte réussie passe<br>
-        dans la boîte suivante et revient plus tard (J+1, J+3, J+7, J+14, J+30).<br>
-        Une carte ratée revient dans 10 minutes.
-      </p>
+      <h2 style="margin-top:0">🤖 Intelligence artificielle (optionnel)</h2>
+      <p class="muted" style="font-size:13px">Sans clé, tout fonctionne en mode local (analyse, OCR, quiz, prof basé sur vos cours). Avec une clé, la génération de cours et le prof virtuel deviennent de vraies IA. La clé reste sur cet appareil.</p>
+      <label>Fournisseur</label>
+      <select id="o-prov"><option value="mistral" ${(!S.ai||S.ai.provider!=="openai")?"selected":""}>Mistral AI</option><option value="openai" ${(S.ai&&S.ai.provider==="openai")?"selected":""}>OpenAI</option></select>
+      <label>Clé API</label>
+      <input id="o-key" type="password" value="${S.ai&&S.ai.key?esc(S.ai.key):""}" placeholder="sk-…">
+      <button class="btn" style="margin-top:12px" id="o-aisave">Enregistrer</button>
     </div>
     <h2>Sauvegarde</h2>
     <div class="row" style="gap:10px">
-      <button class="btn sec" id="exp">⬇ Exporter (fichier)</button>
+      <button class="btn sec" id="exp">⬇ Exporter</button>
       <button class="btn sec" id="imp">⬆ Importer</button>
     </div>
     <input type="file" id="file" accept=".json" class="hidden">
@@ -587,8 +1005,13 @@ function vSettings(){
     <button class="btn sec" id="demo">🎓 Charger un paquet d'exemple</button>
     <h2>Zone dangereuse</h2>
     <button class="delbtn" id="reset">Tout effacer</button>
-    <p class="muted" style="margin-top:20px;text-align:center">Revizo · vos données restent sur votre appareil</p>
+    <p class="muted" style="margin-top:20px;text-align:center">Revizo v2 · répétition espacée SM-2 · données locales</p>
   </div>`;
+  $("#o-aisave").onclick = ()=>{
+    const k=$("#o-key").value.trim();
+    S.ai = {provider:$("#o-prov").value, key:k||null};
+    save(); toast(k?"IA activée ✅":"Clé effacée — mode local");
+  };
   $("#exp").onclick = ()=>{
     const blob = new Blob([JSON.stringify(S,null,1)],{type:"application/json"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
@@ -601,44 +1024,37 @@ function vSettings(){
     r.onload = ()=>{ try{
       const data=JSON.parse(r.result);
       if(!data.decks) throw 0;
-      S=data; save(); toast("Sauvegarde importée ✅"); render();
+      S=data; S.v=2; save(); toast("Sauvegarde importée ✅"); render();
     }catch(err){ toast("Fichier invalide"); } };
     r.readAsText(f);
   };
   $("#demo").onclick = ()=>{
     const d={id:uid(),name:"Démo — Culture générale",color:COLORS[S.decks.length%COLORS.length],cards:[
       ["Capitale du Japon ?","Tokyo"],["Qui a peint La Nuit étoilée ?","Vincent van Gogh"],
-      ["Symbole chimique de l'or ?","Au"],["Plus long fleuve du monde ?","Le Nil (≈ 6 650 km)"],
-      ["Combien de cordes a une guitare classique ?","6"],["Langue la plus parlée au monde ?","L'anglais (1,5 Md de locuteurs)"],
+      ["Symbole chimique de l'or ?","Au"],["Plus long fleuve du monde ?","Le Nil (environ 6 650 km)"],
+      ["Combien de cordes a une guitare classique ?","6"],["Langue la plus parlée au monde ?","L'anglais (1,5 milliard de locuteurs)"],
       ["En quelle année l'homme a-t-il marché sur la Lune ?","1969"],["Quel organe pompe le sang ?","Le cœur"]
-    ].map(([q,a])=>({id:uid(),q,a,box:1,due:Date.now(),hist:[]}))};
+    ].map(([q,a])=>({id:uid(),q,a,type:"def",box:1,ease:2.5,reps:0,interval:0,due:Date.now(),hist:[]}))};
     S.decks.push(d); save(); toast("Paquet démo ajouté 🎓"); render();
   };
   $("#reset").onclick = ()=>{
-    if(!confirm("Supprimer TOUTES les données (paquets, cartes, statistiques) ?")) return;
-    S={decks:[],log:{},streak:{count:0,last:null}}; save(); render(); toast("Données effacées");
+    if(!confirm("Supprimer TOUTES les données ?")) return;
+    S={v:2,decks:[],log:{},streak:{count:0,last:null},ai:null,chat:[]}; save(); render();
   };
 }
 
-/* ================= modal util ================= */
-function modal(html){
-  const bg=document.createElement("div"); bg.className="modal-bg"; bg.id="mbg";
-  bg.innerHTML=`<div class="modal">${html}</div>`;
-  bg.onclick = e=>{ if(e.target===bg) closeModal(); };
-  document.body.appendChild(bg);
-}
-function closeModal(){ const m=$("#mbg"); if(m) m.remove(); }
-
-/* ================= init ================= */
 if(!S.decks.length && !localStorage.getItem("revizo-seen")){
   localStorage.setItem("revizo-seen","1");
-  const d={id:uid(),name:"Bienvenue 🎓",color:COLORS[0],cards:[
-    ["Comment créer des cartes rapides ?","Collez vos notes dans l'onglet « Notes » : chaque ligne « terme : définition » devient une carte."],
-    ["Comment fonctionne la révision ?","Répétition espacée : J+1, J+3, J+7, J+14, J+30. Une carte ratée revient dans 10 minutes."],
-    ["Comment ne rien oublier ?","Revenez chaque jour : l'accueil montre le nombre de cartes à réviser et votre streak 🔥."],
-    ["C'est quoi le mode Quiz ?","Un QCM généré à partir de vos propres cartes : la bonne réponse + 3 distracteurs."],
-    ["Où sont mes données ?","100 % sur votre appareil (localStorage). Exportez une sauvegarde depuis Options."]
-  ].map(([q,a])=>({id:uid(),q,a,box:1,due:Date.now(),hist:[]}))};
+  const d={id:uid(),name:"Bienvenue 🎓",color:COLORS[0],outline:[
+    {title:"Commencer en 30 secondes", items:["• Onglet Créer : importez un PDF, une photo de cours, ou collez vos notes","• L'app analyse tout : chapitres, définitions, faits clés, moyens mnémotechniques","• Révisez avec les flashcards, puis testez les 3 types de quiz","• Onglet Prof : posez vos questions sur le cours"]},
+    {title:"La répétition espacée intelligente", items:["• Chaque carte a son propre rythme (algorithme SM-2 adaptatif)","• Carte facile → revient plus tard ; carte difficile → revient vite","• Révisez quelques minutes chaque jour : le streak 🔥 vous motive"]}
+  ],cards:[
+    ["Comment importer mon cours ?","Onglet Créer : photo (OCR), PDF, Word, PowerPoint, audio ou notes collées. L'app extrait le texte et génère fiches et quiz."],
+    ["Comment fonctionne la répétition espacée ?","Algorithme SM-2 : chaque réponse adapte la facilité de la carte et la date de sa prochaine révision (1 j → 3 j → une semaine et plus)."],
+    ["C'est quoi la carte mentale ?","Une vue schématique du cours : chapitres reliés au thème central, avec le nombre de points de chacun."],
+    ["Comment réviser en audio ?","Dans une flashcard ou dans le cours, touchez 🔊 : le texte est lu à voix haute (synthèse vocale)."],
+    ["Qui est le prof virtuel ?","L'onglet Prof répond à vos questions à partir de VOS cours. Connectez une clé API (Options) pour un vrai prof IA 24h/24."]
+  ].map(([q,a])=>({id:uid(),q,a,type:"def",box:1,ease:2.5,reps:0,interval:0,due:Date.now(),hist:[]}))};
   S.decks.push(d); save();
 }
 render();
