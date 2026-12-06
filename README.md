@@ -1,12 +1,24 @@
-# Revizo
+# Revizo v2
 
-Application web de révision (français, mobile-first, 100 % hors-ligne) : flashcards, quiz QCM, répétition espacée (boîtes de Leitner), streak quotidien et statistiques. Vos données restent sur votre appareil (localStorage).
+Application web de révision (français, mobile-first) qui transforme vos documents en cours structuré et fiches de révision intelligentes.
+
+## Importer (onglet Créer)
+- 📸 **Photo** : cours manuscrits/polycopiés → OCR (Tesseract.js, français)
+- 📄 **Document** : PDF (pdf.js), Word (mammoth), PowerPoint (JSZip), TXT/MD
+- 🎙️ **Audio** : dictée en direct (Web Speech API, fr-FR)
+- ✨ **Génération IA** : décrivez le sujet — mode IA complet avec clé API (Mistral/OpenAI, optionnel, stockée localement), plan de travail en mode local
+- ✍️ **Notes collées** : `terme : définition`, `terme = définition`, `Q: … A: …`, `terme - définition`, `tableau | colonne`, `terme; définition`
+
+## Ce que l'app produit
+- **Cours structuré** : chapitres détectés, sous-points, définitions
+- **Fiches intelligentes** : définitions, faits clés, moyens mnémotechniques (acrostiches)
+- **Carte mentale** : vue schématique cliquable du cours (SVG)
+- **Quiz** : QCM, Vrai/Faux, texte à trous, quiz mélangé, quiz express multi-paquets
+- **Audio** : synthèse vocale des cartes et du cours
+- **Prof virtuel** (onglet Prof) : répond à partir de vos cours ; avec clé API → vrai tuteur IA
+
+## Révision intelligente
+Algorithme **SM-2 adaptatif** : chaque réponse (et sa rapidité) ajuste la facilité de la carte et programme la prochaine révision au moment optimal (1 j → 3 j → 1 sem → …). Streak quotidien, statistiques 7 jours, suivi de mémorisation à long terme.
 
 ## Utilisation
-
-Ouvrir `index.html` dans un navigateur. Sur iPhone : Safari → Partager → *Sur l'écran d'accueil* pour l'installer comme une app.
-
-- **Notes** : collez votre cours — chaque ligne `terme : définition`, `terme = définition`, `Q: … A: …`, `terme - définition`, `tableau | colonne`, `terme; définition` devient une carte.
-- **Révision** : carte réussie → J+1, J+3, J+7, J+14, J+30 ; carte ratée → retour dans 10 minutes.
-- **Quiz** : QCM généré depuis vos propres cartes (1 bonne réponse + 3 distracteurs).
-- **Options** : export/import de sauvegarde JSON.
+Ouvrir `index.html` ou la page GitHub Pages. Sur iPhone : Safari → Partager → *Sur l'écran d'accueil*. Les données restent sur l'appareil (localStorage) ; export/import JSON dans Options.
