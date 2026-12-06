@@ -157,6 +157,29 @@
   .carditem{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:16px;background:var(--card2);border:none;margin-bottom:8px}
   .carditem .del{background:none;border:none;color:var(--bad);font-size:16px;cursor:pointer;padding:2px 4px}
   .delbtn{background:#fff;border:1.5px solid #f6cdd4;color:var(--bad);border-radius:14px;padding:11px;font-size:14px;font-weight:600;width:100%;cursor:pointer;margin-top:8px}
+  .fiche{--fcol:#7c6cff;background:#fff;border-radius:16px;padding:14px;border-top:6px solid var(--fcol);box-shadow:0 2px 10px rgba(0,0,0,.06)}
+  .fiche-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+  .fiche-t{font-size:19px;font-weight:800}
+  .fcol-btn{width:30px;height:30px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1.5px #d8dcd6;flex:0 0 auto;cursor:pointer}
+  .fiche-plan{background:var(--bg);border-radius:12px;padding:10px 12px;margin-top:10px}
+  .fp-i{font-size:13px;margin-top:5px;display:flex;gap:7px;align-items:center}
+  .fp-n{background:var(--fcol);color:#fff;min-width:17px;height:17px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:700;flex:0 0 auto}
+  .fiche-ch{border:1.5px solid #e4e8e2;border-radius:12px;margin-top:10px;overflow:hidden}
+  .fiche-ch-t{color:#fff;font-weight:700;font-size:13.5px;padding:7px 12px}
+  .fiche-body{padding:8px 12px 11px}
+  .fk{font-size:13px;line-height:1.5;margin:5px 0;padding-left:10px;border-left:2.5px solid var(--fcol)}
+  .fw-term{font-weight:800;color:var(--fcol)}
+  .hl{background:rgba(124,92,255,.14);color:#5b3fd6;font-weight:700;border-radius:4px;padding:0 3px}
+  .hlw{font-weight:700;color:#1fa870}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin:7px 0}
+  .fbox{background:var(--bg);border:1.5px solid var(--fcol);border-radius:9px;padding:4px 8px;font-size:12px;font-weight:600}
+  .farr{color:var(--fcol);font-weight:800}
+  .frise{background:var(--bg);border-radius:12px;padding:10px 12px;margin-top:10px}
+  .fr-t{font-weight:700;font-size:13px}
+  .fr-i{display:flex;gap:8px;margin-top:6px;font-size:12.5px;align-items:baseline}
+  .fr-y{background:#333;color:#fff;border-radius:6px;padding:1px 7px;font-weight:700;font-size:11.5px;flex:0 0 auto}
+  .fiche-trap{background:#fff3f0;border:1.5px solid #ffb4a2;border-radius:12px;padding:9px 12px;margin-top:10px;font-weight:700;font-size:13px}
+  .fiche-trap .fk{border-color:#ff6b81}
   .outline-ch{border-left:3px solid var(--acc);padding:6px 0 6px 12px;margin:12px 0}
   .outline-ch .ch-t{font-weight:700;font-size:14.5px}
   .outline-ch .it{font-size:13px;color:var(--muted);margin:5px 0 0;line-height:1.45}
@@ -996,14 +1019,70 @@ function vDeck(){
   const d = S.decks.find(x=>x.id===VIEW.id);
   if(!d){ VIEW={name:"home"}; return render(); }
   const tab = VIEW.tab || "cards";
-  const tabs = [["cards","🃏 Cartes"],["quiz","🎯 Quiz"],["tech","🧠 Atelier"],["plan","🗺️ Carte mentale"],["schema","🖼️ Schéma"],["cours","📖 Cours"]];
+  const tabs = [["fiche","📄 Fiche"],["cards","🃏 Cartes"],["quiz","🎯 Quiz"],["tech","🧠 Atelier"],["plan","🗺️ Carte mentale"],["schema","🖼️ Schéma"],["cours","📖 Cours"]];
   app.innerHTML = `
   <header class="top"><button class="back" id="bk">‹</button><h1>${esc(d.name)}</h1><span class="dot" style="background:${d.color};width:12px;height:12px;border-radius:50%"></span></header>
   <div class="tabs">${tabs.map(t=>'<button data-tab="'+t[0]+'" class="'+(tab===t[0]?"on":"")+'">'+t[1]+'</button>').join("")}</div>
-  <div class="pad" id="tabbody">${tab==="cards"?tabCards(d):tab==="quiz"?tabQuiz(d):tab==="tech"?tabTech(d):tab==="plan"?tabPlan(d):tab==="schema"?tabSchema(d):tabCours(d)}</div>`;
+  <div class="pad" id="tabbody">${tab==="fiche"?tabFiche(d):tab==="cards"?tabCards(d):tab==="quiz"?tabQuiz(d):tab==="tech"?tabTech(d):tab==="plan"?tabPlan(d):tab==="schema"?tabSchema(d):tabCours(d)}</div>`;
   $("#bk").onclick = ()=>{ VIEW={name:"home"}; render(); };
   document.querySelectorAll("[data-tab]").forEach(b=> b.onclick=()=>{ VIEW.tab=b.dataset.tab; render(); });
   bindDeck(d, tab);
+}
+function ficheKW(t){
+  t = (t||"").replace(/^[-\u2022\u00b7*]+\s*/,"").replace(/\s+/g," ").trim();
+  if(!t) return "";
+  const dm = t.match(/^(.{3,70}?)\s*[:\uff1a]\s*(.{4,160})$/);
+  if(dm && dm[1].split(" ").length<=6)
+    return '<span class="fw-term">'+esc(dm[1])+'</span> : '+esc(dm[2]);
+  let w = t.split(" ");
+  if(w.length>10) w = w.slice(0,10).concat(["\u2026"]);
+  let s = esc(w.join(" "));
+  s = s.replace(/\b(\d+(?:[.,]\d+)?\s?(?:%|ans?|mois|jours?|km|m|cm|mm|kg|g|mg|l|mL|\u00b0C|s)?)\b/g,'<span class="hl">$1</span>');
+  s = s.replace(/\b(donc|cause|r[o\u00f4]le|perm[\u00ea\u00e8]t|essentiel|fondamental|cl[\u00e9e]s?|important|entra[\u00eeni]ne|produit)\b/gi,'<span class="hlw">$1</span>');
+  return s;
+}
+function ficheFlow(item){
+  const segs = (item||"").split(/\s*(?:\u2192|=>)\s*/).map(x=>x.trim()).filter(Boolean);
+  if(segs.length<2) return null;
+  return '<div class="flow">'+segs.map(s=>'<span class="fbox">'+ficheKW(s)+'</span>').join('<span class="farr">\u279c</span>')+'</div>';
+}
+function ficheFrise(outline){
+  const ev=[];
+  (outline||[]).forEach(ch=> (ch.items||[]).forEach(l=>{
+    const m = (l||"").match(/\b(1[0-9]{3}|20[0-9]{2})\b/);
+    if(m && ev.length<12 && !ev.some(e=>e.y===m[1])) ev.push({y:m[1], t:l.length>90?l.slice(0,88)+"\u2026":l});
+  }));
+  if(ev.length<3) return null;
+  ev.sort((a,b)=>a.y-b.y);
+  return '<div class="frise"><div class="fr-t">\ud83d\udcc5 Frise chronologique</div>'
+    + ev.map(e=>'<div class="fr-i"><span class="fr-y">'+e.y+'</span><span class="fr-x">'+ficheKW(e.t)+'</span></div>').join("")+'</div>';
+}
+function tabFiche(d){
+  if(!d.outline || !d.outline.length) return '<div class="empty">Importez un cours structur\u00e9 (onglet Cr\u00e9er) pour g\u00e9n\u00e9rer la fiche de r\u00e9vision.</div>';
+  const col = d.color || "#7c6cff";
+  const frise = ficheFrise(d.outline);
+  const traps = d.cards.filter(c=>c.type==="trap").slice(0,4);
+  let h = '<div class="fiche" style="--fcol:'+col+'">'
+    + '<div class="fiche-head"><div><div class="fiche-t">'+esc(d.name)+'</div>'
+    + '<div class="muted" style="font-size:11.5px">Fiche de r\u00e9vision \u00b7 '+d.outline.length+' chapitre(s) \u00b7 '+d.cards.length+' fiches</div></div>'
+    + '<button class="fcol-btn" id="fcol" title="Changer la couleur de la mati\u00e8re" style="background:'+col+'"></button></div>'
+    + '<div class="fiche-plan"><b>\ud83d\uddfa\ufe0f Plan</b>'
+    + d.outline.map((ch,i)=>'<div class="fp-i"><span class="fp-n">'+(i+1)+'</span>'+esc(ch.title)+'</div>').join("")
+    + '</div>';
+  if(frise) h += frise;
+  d.outline.forEach((ch,i)=>{
+    h += '<div class="fiche-ch"><div class="fiche-ch-t" style="background:'+col+'">'+(i+1)+'. '+esc(ch.title)+'</div><div class="fiche-body">';
+    (ch.items||[]).slice(0,10).forEach(it=>{
+      const f = ficheFlow(it);
+      h += f ? f : '<div class="fk">'+ficheKW(it)+'</div>';
+    });
+    if(ch.mnemo) h += '<div class="memo">\ud83e\udde0 '+esc(ch.mnemo)+'</div>';
+    h += '</div></div>';
+  });
+  if(traps.length) h += '<div class="fiche-trap">\u26a0\ufe0f Pi\u00e8ges \u00e0 \u00e9viter'
+    + traps.map(c=>'<div class="fk">'+esc(c.a.length>130?c.a.slice(0,128)+"\u2026":c.a)+'</div>').join("") + '</div>';
+  h += '<button class="btn sec" id="fprint" style="margin-top:12px">\ud83d\udda8\ufe0f Imprimer / enregistrer en PDF</button></div>';
+  return h;
 }
 function tabCards(d){
   const due = deckDue(d);
@@ -1075,6 +1154,8 @@ function tabCours(d){
     </div>`).join("")}`;
 }
 function bindDeck(d, tab){
+  if($("#fcol")) $("#fcol").onclick = ()=>{ const i=Math.max(0,COLORS.indexOf(d.color)); d.color=COLORS[(i+1)%COLORS.length]; save(); render(); };
+  if($("#fprint")) $("#fprint").onclick = ()=> window.print();
   if($("#st")) $("#st").onclick = ()=> startStudy(d);
   if($("#addc")) $("#addc").onclick = ()=> addCardModal(d);
   if($("#rean")) $("#rean").onclick = ()=>{
