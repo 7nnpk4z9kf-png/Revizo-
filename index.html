@@ -288,6 +288,17 @@ const STOP = new Set(("le la les un une des de du au aux et ou où à en dans su
  "avant après sous lors cela ça ainsi lorsque puis ensuite enfin or ni").split(" "));
 const esc = s => String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
+// Une définition doit expliquer quelque chose : "Polygone de Willis" (le
+// polygone = concept) peut être défini, mais pas le nom seul "Willis".
+const EPONYMS = /(Willis|Broca|Sylvius|Sylvii|Wernicke|Brodmann|Parkinson|Alzheimer|Huntington|Tourette|Korsakoff|Fallope|Eustache|Eustachi|Malpighi|Vieussens|Retzius|Treitz|Kocher|Calot|Glisson|Santorini|Wirsung|Meckel|Rathke|Heschl|Charcot|Bouchard|Laennec|Bayle|Pinel|Descartes|Newton|Einstein|Darwin|Curie|Pasteur|Lavoisier)\b/;
+const GENERIC_HEADS = /(polygone|cercle|aire|art[eè]re|veine|nerf|noyau|syndrome|maladie|malformation|triangle|canal|faisceau|valve|muscle|tendon|ligament|os|ganglion|circonvolution|lobe|fissure|foss[eé]|foramen|conduit|arcade|anse|glande|sphincter|r[ée]flexe|signe|test|loi|principe|th[eé]or[eè]me|effet|[ée]quation|exp[eé]rience|appareil|syst[eè]me|zone|r[ée]gion|organe|cellule|prot[eé]ine|enzyme|bact[eé]rie|virus|sinus|proc[eé]dur|technique|m[eé]thode|th[eé]orie|concept|notion|ph[eé]nom[eè]ne|crise|dysfonction|r[èe]gle|circulation|anastomose)/i;
+function isBareName(t){
+  t = (t||"").trim();
+  const ep = /\b(d[e'\u2019]|du)\s+[A-Z\u00C0-\u00DE]/.test(t) || EPONYMS.test(t);
+  if(!ep) return false;
+  return !GENERIC_HEADS.test(t);
+}
+
 function cleanOCR(t){
   return (t||"")
     .replace(/([A-Z\u00c0-\u00dd]) ([a-z\u00e0-\u00ff]{2,})/g, "$1$2")
@@ -374,7 +385,11 @@ function analyzeText(text, title){
       const body = meta[2].trim(), lab = meta[1].toLowerCase();
       if(/^(d[ée]finitions?|d[ée]f\.)/.test(lab)){
         const dm = body.match(/^(.{3,70}?)\s+(est|sont|désigne|correspond à|se définit comme|représente)\s+(.{5,})$/i);
-        if(dm) addSplit(dm[1].trim(), body, "def"); else richAdd(body);
+        if(dm){
+          const term = dm[1].trim();
+          if(isBareName(term)) ask("« " + term + " » : de quoi s'agit-il ?", body, "fact");
+          else addSplit(term, body, "def");
+        } else richAdd(body);
       }
       else if(/^(pi[eè]ges?|attention)/.test(lab)) ask("Dans « " + (cur.title||"ce chapitre") + " », quel piège à éviter ?", body, "trap");
       else if(/^hypoth[èe]ses?/.test(lab)) ask("Quelle hypothèse formuler pour « " + (cur.title||"ce chapitre") + " », et quelle conséquence ?", body, "hyp");
@@ -382,8 +397,10 @@ function analyzeText(text, title){
       else if(/^comparaisons?/.test(lab)) ask("Comparez les notions de « " + (cur.title||"ce chapitre") + " » : quelles différences ?", body, "cmp");
       else ask("Quelle phrase clé retenir de « " + (cur.title||"ce chapitre") + " » ?", body, "key");
     } else if(m && !STOP.has(m[1].trim().toLowerCase())){
-      cur.items.push("• " + m[1].trim() + " — " + m[2].trim());
-      addSplit(m[1].trim(), m[2].trim(), "def");
+      const term = m[1].trim(), rest = m[2].trim();
+      cur.items.push("• " + term + " — " + rest);
+      if(isBareName(term)) ask("« " + term + " » : de quoi s'agit-il ?", rest, "fact");
+      else addSplit(term, rest, "def");
     } else if(line.length > 18){
       cur.items.push(line);
       richAdd(line);
@@ -1032,8 +1049,10 @@ function ficheKW(t){
   t = (t||"").replace(/^[-\u2022\u00b7*]+\s*/,"").replace(/\s+/g," ").trim();
   if(!t) return "";
   const dm = t.match(/^(.{3,70}?)\s*[:\uff1a]\s*(.{4,160})$/);
-  if(dm && dm[1].split(" ").length<=6)
+  if(dm && dm[1].split(" ").length<=6){
+    if(isBareName(dm[1])) return '<b>'+esc(dm[1])+'</b> — '+esc(dm[2]);
     return '<span class="fw-term">'+esc(dm[1])+'</span> : '+esc(dm[2]);
+  }
   let w = t.split(" ");
   if(w.length>10) w = w.slice(0,10).concat(["\u2026"]);
   let s = esc(w.join(" "));
