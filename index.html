@@ -1592,10 +1592,10 @@ function vExtract(){
       : S.decks.find(d=>d.id===$("#x-deck").value);
     if(!deck){ deck = {id:uid(), name:"Mes notes", color:COLORS[0], cards:[], outline:[]}; S.decks.push(deck); }
     deck.outline = (deck.outline && deck.outline.length) ? deck.outline.concat(an.outline.filter(o=>!deck.outline.some(e=>e.title===o.title))) : an.outline;
-    deck.fulltext = ((deck.fulltext||"") + "\n" + text).slice(-40000);
+    deck.fulltext = ((deck.fulltext||"") + "\n" + text).slice(-150000);
     const existing = new Set(deck.cards.map(c=>c.q.toLowerCase()));
     const fresh = all.filter(c=>!existing.has(c.q.toLowerCase()));
-    deck.cards.push(...fresh.map(c=>({id:uid(), q:c.q, a:c.a, type:c.type||"def", lvl:c.lvl||"", sec:c.sec||"", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]})));
+    deck.cards.push(...fresh.map(c=>({id:uid(), q:c.q, a:c.a, type:c.type||"def", lvl:c.lvl||"", sec:c.sec||"", src:c.src||"", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]})));
     save();
     $("#x-prev").innerHTML = `
     <div class="card" style="border-color:var(--ok)">
@@ -1853,7 +1853,7 @@ try{
   }
 }catch(e){}
 
-/* ===== REVIZO PATCH v2 — fiches précises + interface sombre type "coach" =====
+/* ===== REVIZO PATCH v3 (interface) — fiches précises + interface sombre type "coach" =====
    Inséré juste avant le dernier `render();` de index.html (voir apply_patch.py). */
 (function(){
 const norm = s => (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim();
@@ -1944,134 +1944,6 @@ aiCall = async function(prompt, json){
     if(!r.ok) throw new Error("HTTP "+r.status);
     return (await r.json()).choices[0].message.content;
   }catch(e){ return null; }
-};
-
-/* ---------- 3. Mode local : textes à trous au lieu de questions qui contiennent la réponse ---------- */
-function bestKW(s){
-  const num = s.match(/\b\d[\d.,]*\s?(?:%|ans?|mois|jours?|km|cm|mm|kg|mg)?/);
-  if(num) return num[0].trim();
-  const cap = (s.slice(1).match(/\b[A-ZÀ-Ý][\wÀ-ÿ'-]{3,}/)||[])[0];
-  return cap || pickKeyword(s);
-}
-const _local = analyzeText;
-function improvedLocal(text, title){
-  const an = _local(text, title);
-  an.cards.forEach(c=>{
-    if(c.type === "fact" && /^Que retenir de/.test(c.q)){
-      const kw = bestKW(c.a);
-      if(kw){
-        c.q = "Complète : " + c.a.replace(new RegExp(escRx(kw)), "＿＿＿");
-        c.a = kw + " — " + c.a;
-      }
-    }
-  });
-  return an;
-}
-
-/* ---------- 4. Analyse IA : cours structuré en blocs + cartes vérifiées ---------- */
-function chunkText(t, max){
-  max = max || 3500; const out = []; let cur = "";
-  for(const p of t.split(/\n+/)){ if(cur && (cur+p).length > max){ out.push(cur); cur = ""; } cur += p + "\n"; }
-  if(cur.trim()) out.push(cur); return out;
-}
-const PROMPT = t => `Tu es un professeur rigoureux. À partir UNIQUEMENT du texte de cours ci-dessous (aucune information extérieure), réponds en JSON :
-{"chapters":[{"title":"","blocks":[{"k":"def|ex|key|trap|text|tab","t":"terme ou titre court","x":"contenu","rows":[["en-tête 1","en-tête 2"],["a","b"]]}]}],"cards":[{"q":"","a":"","type":"def|fact|key|arg|hyp|cmp|trap","d":"facile|moyen|difficile","ch":"titre exact du chapitre concerné","src":"extrait EXACT copié du texte (max 120 caractères)"}]}
-Blocs : "def" = définition d'un terme ; "ex" = exemple concret présent dans le texte ; "key" = point clé à retenir ; "trap" = erreur fréquente signalée dans le texte ; "text" = explication ; "tab" = tableau (rows, 1re ligne = en-têtes) uniquement si le texte compare des éléments.
-Règles : une seule idée par carte ; la question ne contient JAMAIS la réponse ; réponse de 2 phrases maximum ; conserve exactement chiffres, dates, formules et noms propres ; ignore le bavardage et les répétitions ; 3 à 8 blocs par chapitre.
-TEXTE :
-"""
-${t}
-"""`;
-async function aiAnalyze(text, title, onProg){
-  const chunks = chunkText(text), outline = [], cards = [], seen = new Set();
-  let dropped = 0;
-  for(let i=0; i<chunks.length; i++){
-    if(onProg) onProg(i+1, chunks.length);
-    const out = await aiCall(PROMPT(chunks[i]), true);
-    if(!out) throw new Error("IA indisponible (clé ou connexion)");
-    let j; try{ j = JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,"")); }catch(e){ continue; }
-    (j.chapters||[]).forEach(ch=>{
-      const ttl = ch.title || title || "Chapitre";
-      let o = outline.find(x=>x.title===ttl);
-      if(!o){ o = {title:ttl, items:[], blocks:[]}; outline.push(o); }
-      (ch.blocks||[]).forEach(b=>{
-        if(!b || !(b.x || (b.rows && b.rows.length))) return;
-        o.blocks.push(b);
-        const txt = b.k==="tab" ? (b.t||"Tableau")+" : "+(b.rows||[]).slice(1).map(r=>r.join(" – ")).join(" ; ")
-          : (b.k==="def" && b.t) ? b.t+" : "+b.x : (b.x || b.t || "");
-        o.items.push("• " + txt);
-      });
-    });
-    const hay = flat(chunks[i]);
-    (j.cards||[]).forEach(c=>{
-      if(!c || !c.q || !c.a) return;
-      const k = norm(c.q);
-      const grounded = c.src && flat(c.src).length >= 12 && hay.includes(flat(c.src));
-      const na = norm(c.a);
-      const leak = na.length >= 1 && new RegExp("(^|[^a-z0-9])"+escRx(na)+"($|[^a-z0-9])").test(k);
-      if(!grounded || leak || seen.has(k)){ dropped++; return; }
-      seen.add(k);
-      cards.push({id:uid(), q:String(c.q).trim(), a:String(c.a).trim(), type:TYPES[c.type]?c.type:"def", lvl:c.d||"", sec:c.ch||"",
-        box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
-    });
-  }
-  return {outline: outline.filter(o=>o.items.length), cards, dropped};
-}
-analyzeText = (t, ti) => (window.__ai && window.__ai.text === t) ? window.__ai.res : improvedLocal(t, ti);
-
-const _vExtract = vExtract;
-vExtract = function(){
-  _vExtract();
-  if(!(S.ai && S.ai.key) || !$("#x-go")) return;
-  const b = document.createElement("button");
-  b.className = "btn"; b.style.marginTop = "14px"; b.textContent = "✨ Analyse IA précise (recommandé)";
-  $("#x-go").before(b);
-  b.onclick = async ()=>{
-    const text = $("#x-text").value; b.disabled = true;
-    try{
-      const res = await aiAnalyze(text, $("#x-new").value.trim(), (i,n)=>{ b.textContent = "✨ Analyse "+i+"/"+n+"…"; });
-      if(!res.cards.length){ b.disabled = false; b.textContent = "✨ Analyse IA précise (recommandé)"; return toast("Aucune carte vérifiable : réessaie ou utilise l'analyse locale"); }
-      window.__ai = {text, res};
-      toast("✅ "+res.cards.length+" cartes vérifiées · "+res.dropped+" rejetées");
-      $("#x-go").click(); b.remove();
-    }catch(e){ b.disabled = false; b.textContent = "✨ Analyse IA précise (recommandé)"; toast(e.message); }
-  };
-};
-
-/* ---------- 5. Onglet Cours : Définition / Exemple / Point clé / Tableau ---------- */
-const BL = {def:["📖","Définition"], ex:["💡","Exemple"], key:["⭐","Point clé"], trap:["⚠️","Piège"]};
-function itemToBlock(it){
-  it = String(it||"").replace(/^[•\-]\s*/,"").trim();
-  let m = it.match(/^(d[ée]finitions?|d[ée]f\.)\s*[:：]\s*(.+)$/i); if(m) return {k:"def", x:m[2]};
-  m = it.match(/^exemples?\s*[:：]\s*(.+)$/i); if(m) return {k:"ex", x:m[1]};
-  m = it.match(/^(points? cl[eé]s?|phrases? cl[eé]s?|[àa] retenir|l'essentiel)\s*[:：]\s*(.+)$/i); if(m) return {k:"key", x:m[2]};
-  m = it.match(/^(attention|pi[eè]ges?)\s*[:：]\s*(.+)$/i); if(m) return {k:"trap", x:m[2]};
-  m = it.match(/^(.{2,70}?)\s+[—:]\s+(.{4,})$/); if(m) return {k:"def", t:m[1], x:m[2]};
-  return {k:"text", x:it};
-}
-function blockHtml(b){
-  if(b.k === "tab" && Array.isArray(b.rows) && b.rows.length){
-    const r = b.rows;
-    return '<div class="rv-bl"><div class="rv-bl-l">📊 '+esc(b.t||"Tableau")+'</div><table><tr>'+r[0].map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr>'
-      + r.slice(1).map(row=>'<tr>'+row.map(c=>'<td>'+esc(c)+'</td>').join("")+'</tr>').join("")+'</table></div>';
-  }
-  const m = BL[b.k];
-  if(!m) return '<p class="rv-txt">'+esc(b.x||"")+'</p>';
-  return '<div class="rv-bl '+b.k+'"><div class="rv-bl-l">'+m[0]+' '+m[1]+'</div>'+(b.t?'<b>'+esc(b.t)+'</b> — ':'')+'<span>'+esc(b.x||"")+'</span></div>';
-}
-function secMastery(d, ch){
-  const cs = d.cards.filter(c=>c.sec && c.sec === ch.title);
-  return cs.length ? Math.round(cs.filter(c=>(c.interval||0) >= 7).length / cs.length * 100) : null;
-}
-tabCours = function(d){
-  if(!d.outline || !d.outline.length) return '<div class="empty">Aucun cours structuré pour ce paquet.</div>';
-  return '<button class="btn sec" id="tts-course">🔊 Écouter le cours (synthèse vocale)</button><div style="height:6px"></div>'
-    + d.outline.map((ch,i)=>{
-      const blocks = ch.blocks || (ch.items||[]).map(itemToBlock);
-      const m = secMastery(d, ch);
-      return '<div class="rv-csec" id="ch-'+i+'"><div class="rv-csec-h"><b>'+(i+1)+'. '+esc(ch.title)+'</b>'+(m===null?'':'<span class="pill">'+m+'%</span>')+'</div>'
-        + blocks.map(blockHtml).join("") + (ch.mnemo?'<div class="memo">🧠 '+esc(ch.mnemo)+'</div>':'')+'</div>';
-    }).join("");
 };
 
 /* ---------- 6. Page « cours » : niveau de maîtrise + accès rapide ---------- */
@@ -2232,6 +2104,950 @@ sendChat = async function(){
   }
   S.chat.push({r:"ai", t:answer}); if(S.chat.length > 60) S.chat = S.chat.slice(-60);
   save(); render();
+};
+})();
+/* ===== REVIZO ENGINE v3 — lecture fidèle du cours, fiches exhaustives, carte mentale utilisable =====
+   Règle d'or : aucune invention. Sans IA, tout ce qui est affiché est extrait mot pour mot du cours.
+   Avec IA (clé de l'utilisateur), chaque élément est vérifié contre le texte avant d'être gardé. */
+(function(){
+const norm = s => (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim();
+const flat = s => norm(s).replace(/[^a-z0-9]/g,"");
+const escRx = s => String(s).replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+const stem = w => w.length > 4 ? w.replace(/(es|s|x)$/,"") : w;
+const toks = s => tokenize(String(s||"")).map(stem);
+const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+const ART = /^(l'|le\s|la\s|les\s|un\s|une\s|des\s|du\s|de la\s|de l')/i;
+const stripArt = s => cap(String(s||"").replace(ART,"").trim());
+const short = (s,n) => { s = String(s||""); return (s.length > n && !/…$/.test(s.slice(0,n+1))) ? s.slice(0,n-1).replace(/\s+\S*$/,"") + "…" : s; };
+const PAL = ["#9fe0b4","#c9b6ff","#f7c6e8","#ffd59e","#9fd3ff","#ffb4a2","#c8e6a0","#e7b6ff"];
+const RV = window.RV = {};
+const numT = (i, t)=> /^\s*([IVXLC]+|[A-H]|\d+(?:\.\d+)*)\s*[.)\-–—]?\s+\S/.test(t) ? t : (i+1) + ". " + t;
+
+/* ================= 1. NETTOYAGE ================= */
+function cleanText(t){
+  return String(t||"").replace(/\r/g,"").replace(/[    ]/g," ").replace(/[‘’ʼ′]/g,"'")
+    .replace(/ﬁ/g,"fi").replace(/ﬂ/g,"fl").replace(/ﬀ/g,"ff").replace(/ﬃ/g,"ffi").replace(/ﬄ/g,"ffl")
+    .replace(/­/g,"").replace(/[ \t]+/g," ");
+}
+const BUL = /^\s*(?:[-*•●○◦▪■□►▸➢➤✓✔–—]|[])\s*/;
+const NUMITEM = /^\s*(?:\d{1,2}|[a-z])[)°]\s+/;
+
+/* ================= 2. LECTURE PDF : lignes, titres, listes ================= */
+function pdfLayout(pages){
+  const all = [];
+  pages.forEach((pg, pi)=>{
+    const its = (pg.items||[]).filter(i=>i && typeof i.str === "string" && i.str.trim() !== "" && i.transform).map(i=>{
+      const t = i.transform, h = Math.abs(i.height) || Math.hypot(t[2],t[3]) || 10;
+      return {s:i.str, x:t[4], y:t[5], w:i.width||0, h};
+    }).sort((a,b)=>b.y-a.y);
+    const lines = [];
+    its.forEach(it=>{
+      const L = lines[lines.length-1];
+      if(L && Math.abs(L.y-it.y) <= Math.max(1.5, Math.min(L.h,it.h)*0.45)){ L.parts.push(it); L.h = Math.max(L.h, it.h); }
+      else lines.push({y:it.y, h:it.h, parts:[it]});
+    });
+    lines.forEach(L=>{
+      L.parts.sort((a,b)=>a.x-b.x);
+      let s = "", end = null, big = {l:0, h:L.h};
+      L.parts.forEach(p=>{
+        if(end !== null && p.x - end > L.h*0.18 && !/\s$/.test(s) && !/^\s/.test(p.s)) s += " ";
+        s += p.s; end = p.x + (p.w || p.s.length*p.h*0.5);
+        if(p.s.trim().length > big.l) big = {l:p.s.trim().length, h:p.h};
+      });
+      const text = cleanText(s).trim();
+      if(text) all.push({page:pi, y:L.y, h:L.h, size:Math.round(big.h*2)/2, text, ph:pg.h||842});
+    });
+  });
+  const nP = pages.length, band = l => l.y > l.ph*0.9 || l.y < l.ph*0.075;
+  const key = l => norm(l.text).replace(/\d+/g,"#"), cnt = {};
+  all.forEach(l=>{ if(band(l)){ const k = key(l); (cnt[k] = cnt[k] || new Set()).add(l.page); } });
+  const lines = all.filter(l=>{
+    if(!band(l)) return true;
+    if(/^(page\s*)?\d{1,4}(\s*(\/|sur|of)\s*\d{1,4})?$/i.test(l.text)) return false;
+    const c = cnt[key(l)];
+    return !(nP >= 2 && c && c.size >= Math.max(2, nP*0.4));
+  });
+  const hist = {};
+  lines.forEach(l=>{ hist[l.size] = (hist[l.size]||0) + l.text.length; });
+  const body = +Object.keys(hist).sort((a,b)=>hist[b]-hist[a])[0] || 10;
+  const isHead = l => l.size >= body*1.12 && l.text.length <= 120 && l.text.split(/\s+/).length <= 18 && !/[.;,]$/.test(l.text) && !BUL.test(l.text);
+  const hs = [...new Set(lines.filter(isHead).map(l=>l.size))].sort((a,b)=>b-a);
+  const out = []; let prev = null;
+  lines.forEach(l=>{
+    if(isHead(l)){
+      const lv = Math.min(3, hs.indexOf(l.size)+1);
+      if(prev && prev.kind === "h" && prev.lv === lv && prev.line.page === l.page && (prev.line.y - l.y) < l.h*1.9){ prev.text += " " + l.text; prev.line = l; return; }
+      prev = {kind:"h", lv, text:l.text, line:l}; out.push(prev); return;
+    }
+    let t = l.text;
+    if(BUL.test(t) || NUMITEM.test(t)){ prev = {kind:"li", text:t.replace(BUL,""), line:l}; out.push(prev); return; }
+    if(prev && prev.kind !== "h"){
+      const sameFlow = prev.line.page !== l.page || (prev.line.y - l.y) < l.h*1.75;
+      const ended = /[.!?:]["»)]?$/.test(prev.text);
+      if(sameFlow && (!ended || /^[a-zà-ÿ(,;]/.test(t))){
+        if(/[a-zà-ÿ]-$/.test(prev.text) && /^[a-zà-ÿ]/.test(t)) prev.text = prev.text.slice(0,-1) + t;
+        else prev.text += " " + t;
+        prev.line = l; return;
+      }
+    }
+    prev = {kind:"p", text:t, line:l}; out.push(prev);
+  });
+  return out.map(o=> o.kind === "h" ? "#".repeat(o.lv) + " " + o.text : o.kind === "li" ? "- " + o.text : o.text).join("\n");
+}
+RV.pdfLayout = pdfLayout;
+
+function htmlToText(html){
+  const doc = new DOMParser().parseFromString(html, "text/html"), out = [];
+  const walk = el=>{
+    for(const n of el.children){
+      const tag = n.tagName.toLowerCase(), txt = cleanText(n.textContent).trim();
+      if(/^h[1-6]$/.test(tag)){ if(txt) out.push("#".repeat(Math.min(3,+tag[1])) + " " + txt); }
+      else if(tag === "ul" || tag === "ol"){ n.querySelectorAll("li").forEach(li=>{ const c = li.cloneNode(true); c.querySelectorAll("ul,ol").forEach(x=>x.remove()); const t = cleanText(c.textContent).trim(); if(t) out.push("- " + t); }); }
+      else if(tag === "table"){ n.querySelectorAll("tr").forEach(tr=>{ const cells = [...tr.children].map(td=>cleanText(td.textContent).trim()).filter(Boolean); if(cells.length) out.push("- " + cells.join(" : ")); }); }
+      else if(tag === "p"){
+        if(!txt) continue;
+        const strong = [...n.querySelectorAll("strong,b")].map(x=>x.textContent).join("").trim();
+        if(strong && strong.length >= txt.length*0.9 && txt.length <= 100 && !/[.;,]$/.test(txt)) out.push("### " + txt);
+        else out.push(txt);
+      } else if(n.children.length) walk(n); else if(txt) out.push(txt);
+    }
+  };
+  walk(doc.body);
+  return out.join("\n");
+}
+function reflowPlain(t){
+  const out = [];
+  cleanText(t).split("\n").forEach(raw=>{
+    const l = raw.trim(), p = out[out.length-1];
+    if(!l){ out.push(""); return; }
+    if(p && p !== "" && !BUL.test(l) && !/^#/.test(l) && !/[.!?:]$/.test(p) && /^[a-zà-ÿ(,;]/.test(l)){
+      out[out.length-1] = /[a-zà-ÿ]-$/.test(p) ? p.slice(0,-1) + l : p + " " + l;
+    } else out.push(l);
+  });
+  return out.filter(Boolean).join("\n");
+}
+
+/* ================= 3. STRUCTURE : chapitres et sous-parties ================= */
+function headOf(line, prevLine){
+  let m = line.match(/^(#{1,6})\s+(.+)$/);
+  if(m) return {lv:m[1].length, t:m[2].trim()};
+  if(line.length > 110 || /[.;,!?]$/.test(line) || line.split(/\s+/).length > 16) return null;
+  if(/^(partie|chapitre|titre|module|le[cç]on|unit[ée]|th[èe]me|s[ée]quence)\s+([0-9IVXLC]+|[a-zà-ÿ]+)\b/i.test(line)) return {lv:1, t:line};
+  if(/:\s*$/.test(prevLine||"")) return null;
+  if(/^[IVXLC]{1,5}\s*[.)\-–—]\s+[A-ZÀ-Ý]/.test(line)) return {lv:1, t:line};
+  if(/^[A-H]\s*[.)\-–—]\s+[A-ZÀ-Ý].{2,}$/.test(line)) return {lv:2, t:line};
+  m = line.match(/^(\d{1,2}(?:\.\d{1,2}){0,3})\.?\s*[)\-–—]?\s+[A-ZÀ-Ý].{2,}$/);
+  if(m) return {lv:2 + m[1].split(".").filter(Boolean).length, t:line};
+  if(line.length <= 70 && /[A-ZÀ-Ý]{3}/.test(line) && line === line.toUpperCase() && !/\d{3,}/.test(line)) return {lv:2, t:line};
+  return null;
+}
+function parseStructure(text, title){
+  const lines = cleanText(text).split("\n").map(l=>l.trim()).filter(Boolean);
+  const nodes = []; let cur = null;
+  lines.forEach((ln,i)=>{
+    const h = headOf(ln, lines[i-1]);
+    if(h){ cur = {lv:h.lv, t:h.t.replace(/^#+\s*/,""), body:[]}; nodes.push(cur); }
+    else { if(!cur){ cur = {lv:99, t:"", body:[]}; nodes.push(cur); } cur.body.push(ln); }
+  });
+  for(let i=0; i<nodes.length; i++){
+    let j = i;
+    while(j < nodes.length && nodes[j].lv < 99 && nodes[j].lv === nodes[i].lv && !nodes[j].body.length && nodes[j].t.length < 70) j++;
+    if(j - i >= 3 && i > 0){
+      const host = nodes[i-1];
+      nodes.slice(i,j).forEach(n=>host.body.push("- " + n.t));
+      nodes.splice(i, j-i); i--;
+    }
+  }
+  const counts = {};
+  nodes.forEach(n=>{ if(n.lv < 99) counts[n.lv] = (counts[n.lv]||0) + 1; });
+  const lvls = Object.keys(counts).map(Number).sort((a,b)=>a-b);
+  let chapLv = lvls.find(l=>counts[l] >= 2);
+  if(chapLv === undefined) chapLv = lvls[0];
+  let courseTitle = "", chapters = [], pre = [], ch = null;
+  nodes.forEach((n, idx)=>{
+    if(n.lv === 99){ pre.push(...n.body); return; }
+    if(n.lv < chapLv && !chapters.length && !courseTitle && counts[n.lv] === 1){ courseTitle = n.t; pre.push(...n.body); return; }
+    if(n.lv <= chapLv){ ch = {title:n.t, subs:[{title:"", lines:n.body.slice()}]}; chapters.push(ch); return; }
+    if(!ch){ ch = {title:title || courseTitle || "Introduction", subs:[{title:"", lines:pre.splice(0)}]}; chapters.push(ch); }
+    ch.subs.push({title:n.t, lines:n.body.slice()});
+  });
+  if(pre.join(" ").length >= 40){
+    if(chapters.length) chapters.unshift({title:"Introduction", subs:[{title:"", lines:pre}]});
+    else chapters.push({title:title || courseTitle || "Cours", subs:[{title:"", lines:pre}]});
+  }
+  const total = lines.join(" ").length;
+  if(chapters.length === 1 && chapters[0].subs.length === 1 && total > 6000){
+    const ls = chapters[0].subs[0].lines, groups = []; let g = [], n = 0;
+    ls.forEach(l=>{ g.push(l); n += l.length; if(n > 1800){ groups.push(g); g = []; n = 0; } });
+    if(g.length) groups.push(g);
+    chapters = groups.map((g,i)=>({title:"Partie " + (i+1), subs:[{title:"", lines:g}]}));
+  }
+  chapters.forEach(c=>{ c.subs = c.subs.filter(s=>s.lines.length || s.title); });
+  return {title:courseTitle, chapters:chapters.filter(c=>c.subs.some(s=>s.lines.length))};
+}
+RV.parseStructure = parseStructure;
+
+/* ================= 4. EXTRACTION FIDÈLE ================= */
+const ABBR_I = /\b(ex|cf|etc|env|fig|chap|vol|pp|art|resp|approx|cit|av|apr|n°|cad|c\.-à-d|i\.e|e\.g)\./gi;
+const ABBR_C = /\b(M|Mme|Mlle|Dr|Pr|St|Ste|p|J\.-C|av\. J\.-C)\./g;
+function sentences(p){
+  let t = String(p).replace(ABBR_I, m=>m.slice(0,-1)+"․").replace(ABBR_C, m=>m.slice(0,-1)+"․");
+  return t.replace(/([.!?…])(["»)]?)\s+(?=[«"(A-ZÀ-Ý0-9])/g, "$1$2\u0001").split("\u0001").map(s=>s.replace(/․/g,".").trim()).filter(Boolean);
+}
+function tidy(s){
+  s = String(s||"").replace(/\s*\((?:voir|cf\.?|fig\.?|figure|tableau|tab\.|annexe|page|p\.)\s[^)]{0,40}\)/gi,"")
+    .replace(/\s*\[\d+(?:[,\-–]\s*\d+)*\]/g,"").replace(/\s+/g," ").trim();
+  s = s.replace(/^(en effet|par ailleurs|de plus|en outre|d'autre part|également|tout d'abord|d'abord|ensuite|enfin|premièrement|deuxièmement|troisièmement)\s*,\s*/i,"");
+  return cap(s);
+}
+const PRON = /^(il|elle|ils|elles|ce|cela|ceci|c'|cette|ces|cet|on|nous|vous|celui|celle|ceux|celles|leur|leurs|son|sa|ses|tout|toute|tous|toutes|chaque|certains?|certaines?|plusieurs|aucun|aucune|qui|que|dont|où|lorsque|quand|si|mais|et|ou|donc|car|en|dans|pour|par|avec|sans|sur|sous|depuis|selon|après|avant|chez|entre)\b/i;
+function termOk(t){
+  t = String(t||"").trim(); const w = t.split(/\s+/);
+  return t.length >= 2 && t.length <= 70 && w.length <= 7 && !PRON.test(t) && !/\d/.test(t) && !/[;!?]/.test(t)
+    && !/^(la plupart|la majorité|la moitié|le nombre|le risque|le taux|la fréquence|le but|l'objectif|le rôle|la cause|les causes|le principe|la question|le problème|l'idée)\b/i.test(t);
+}
+const DEFV = /^(.{2,70}?)\s+(désignent|désigne|correspondent à|correspond à|se définissent comme|se définit comme|signifient|signifie|consistent en|consistent à|consiste en|consiste à|représente|est définie? comme|sont définie?s comme|qualifient|qualifie|renvoient à|renvoie à)\s+(.{6,})$/i;
+const DEFE = /^(.{2,60}?)\s+(?:est|sont)\s+(?:(?:un|une|des)\s|l'ensemble\b|défini(?:e|s|es)?\b|appelée?s?\b|constituée?s?\b|caractérisée?s?\b|formée?s?\b|composée?s?\b|le terme\b|le nom\b|le processus\b|le mécanisme\b|le phénomène\b|la science\b|l'étude\b|la discipline\b|la période\b|l'état\b|la partie\b|la forme\b|le stade\b|la méthode\b|la technique\b|le rapport\b|la mesure\b|le quotient\b|le produit\b|la somme\b|la différence\b|la quantité\b|la valeur\b|le nombre\b|la capacité\b|l'aptitude\b|la propriété\b|la branche\b|l'unité\b|l'action\b|la fonction\b)/i;
+const DEFA = /^on (?:appelle|nomme|définit|désigne(?: par)?)\s+(.+)$/i;
+function defOf(s){
+  let m = s.match(DEFA);
+  if(m){ const t = m[1].split(/,|\s(?:le|la|les|l'|un|une|des|tout|toute|tous|ce|cette|lorsque|quand|si|pour)\s/i)[0].trim(); return termOk(t) ? {t:stripArt(t), x:s} : null; }
+  m = s.match(DEFV) || s.match(DEFE);
+  return (m && termOk(m[1])) ? {t:stripArt(m[1]), x:s} : null;
+}
+const NUMRX = /(\b\d{1,3}(?:[ .]\d{3})+(?:[.,]\d+)?\b(?:\s?(?:%|€|\$))?|\b\d+(?:[.,]\d+)?\s?(?:%|‰|°C|°|ans?\b|mois\b|jours?\b|semaines?\b|heures?\b|h\b|min\b|km\b|cm\b|mm\b|µm\b|nm\b|m\b|kg\b|mg\b|µg\b|g\b|ml\b|mL\b|dl\b|l\b|L\b|mmHg\b|bpm\b|€|\$|millions?\b|milliards?\b|fois\b)|\b(?:1[0-9]{3}|20[0-9]{2})\b)/;
+const hasNum = s => NUMRX.test(s);
+const DATERX = /\b(?:(?:\d{1,2}(?:er)?\s+)?(?:janvier|février|mars|avril|mai|juin|juillet|août|septembre|octobre|novembre|décembre)\s+)?(?:1[0-9]{3}|20[0-9]{2})\b/gi;
+function numTargets(s){
+  const out = [], used = [];
+  (s.match(DATERX)||[]).forEach(m=>{ const i = s.indexOf(m); if(i >= 0 && !used.some(u=>i < u[1] && i + m.length > u[0])){ out.push({m, i}); used.push([i, i + m.length]); } });
+  const rx = new RegExp(NUMRX.source, "g"); let r;
+  while((r = rx.exec(s))){ const i = r.index, j = i + r[0].length; if(!used.some(u=>i < u[1] && j > u[0])){ out.push({m:r[0], i}); used.push([i,j]); } }
+  return out.sort((a,b)=>a.i-b.i);
+}
+const isTrap = s => /\b(attention|ne pas confondre|ne confondez pas|à ne pas confondre|erreur (?:fréquente|classique|courante)|piège|il ne faut pas|à éviter)\b/i.test(s);
+const isCmp = s => /\b(contrairement à|à la différence de|à l'inverse de|par opposition à|alors que|tandis que)\b/i.test(s);
+const isEx = s => /\b(par exemple|exemple\s*:|ex\s*:|illustr|tel est le cas)\b/i.test(s);
+const isForm = s => s.length < 160 && /=/.test(s) && /[A-Za-z]/.test(s) && (s.match(/[=+\-×*/^√∑≈≤≥]/g)||[]).length >= 1 && !/\s(est|sont)\s/.test(s);
+const CUE = /\b(retenir|essentiel|important|fondamental|principa|majeur|clé|caractéris|permet|rôle|fonction|cause|conséquence|entraîne|provoque|favorise|responsable|objectif|toujours|jamais|indispensable|nécessaire|obligatoire|repose|explique)/i;
+const META = [
+  [/^(d[ée]finitions?|d[ée]f\.?)$/i, "def"], [/^(exemples?|ex\.?|illustration)$/i, "ex"],
+  [/^(attention|pi[eè]ges?|erreurs? fr[ée]quentes?|à éviter|ne pas confondre)$/i, "trap"],
+  [/^(remarques?|nb|n\.b\.|note|à retenir|retenir|l'essentiel|essentiel|important|conclusion|bilan|en résumé|résumé|synthèse)$/i, "must"]
+];
+const LISTV = /\b(sont|est|comprend|comprennent|inclut|incluent|regroupe|regroupent|distingue|distinguent|suivants?|suivantes?|principaux|principales|types?|étapes|facteurs|causes|critères)\s*$/i;
+
+function extractSub(sb, ctx, S){
+  const X = {title:sb.title, paras:[], defs:[], keys:[], lists:[], nums:[], ex:[], traps:[], forms:[], _c:[]};
+  const tt = new Set(toks(ctx.chTitle + " " + sb.title));
+  const mk = (s, kind)=>{ const o = {s, kind, pos:S.length, ch:ctx.ci, tt}; S.push(o); return o; };
+  let list = null;
+  sb.lines.forEach(raw=>{
+    const isLi = /^- /.test(raw) || BUL.test(raw) || NUMITEM.test(raw) || (/^\d{1,2}[.)]\s+\S/.test(raw) && raw.length < 220);
+    if(isLi){
+      const t = raw.replace(/^- /,"").replace(BUL,"").replace(NUMITEM,"").replace(/^\d{1,2}[.)]\s+/,"").replace(/[;,.]\s*$/,"").trim();
+      if(!t) return;
+      if(!list){
+        const prev = X.paras[X.paras.length-1];
+        const intro = (prev && prev.k === "p" && /:\s*$/.test(prev.x)) ? prev.x.replace(/\s*:\s*$/,"") : "";
+        if(intro) prev.intro = true;
+        list = {t:intro, items:[]}; X.paras.push({k:"ul", t:intro, items:list.items}); X.lists.push(list);
+      }
+      list.items.push(t); return;
+    }
+    list = null; X.paras.push({k:"p", x:raw});
+  });
+  X.lists.forEach(L=>{
+    const named = L.items.map(it=>{ const m = it.match(/^([^:]{2,60}?)\s*:\s+(.{3,})$/); return (m && termOk(m[1])) ? m : null; });
+    if(named.every(Boolean)){
+      L.names = named.map(m=>m[1].trim());
+      named.forEach(m=>{ const o = mk(m[2], "def"); X.defs.push({t:stripArt(m[1]), x:cap(m[2].trim()), o}); });
+    } else {
+      L.items.forEach(it=>{ const d = defOf(it); if(d){ const o = mk(it,"def"); X.defs.push({t:d.t, x:it, o}); } });
+    }
+    if(L.items.length >= 3 && L.items.length <= 8){
+      const ini = (L.names||L.items).map(i=>(String(i).replace(ART,"").match(/[A-Za-zÀ-ÿ]/)||[""])[0].toUpperCase()).join("");
+      if(ini.length === L.items.length) L.mn = ini;
+    }
+  });
+  X.paras.forEach(p=>{
+    if(p.k !== "p" || p.intro) {
+      if(p.intro){ const s = tidy(p.x.replace(/\s*:\s*$/,"")); if(s.length > 50){ const o = mk(s,"key"); X._c.push(o); } }
+      return;
+    }
+    const lab = p.x.match(/^([^:]{2,60}?)\s*:\s+(.{3,})$/);
+    if(lab){
+      const L = lab[1].trim(), R = lab[2].trim(), meta = META.find(m=>m[0].test(L));
+      if(meta){
+        if(meta[1] === "def"){ sentences(R).forEach(s=>{ const d = defOf(tidy(s)); const o = mk(tidy(s),"def"); X.defs.push(d ? {t:d.t, x:tidy(s), o} : {t:sb.title||"", x:tidy(s), o}); }); return; }
+        if(meta[1] === "ex"){ X.ex.push({x:cap(R)}); return; }
+        if(meta[1] === "trap"){ const o = mk(cap(R),"trap"); X.traps.push({x:cap(R), o}); return; }
+        sentences(R).forEach(s=>{ const o = mk(tidy(s),"must"); X._c.push(o); }); return;
+      }
+      if(LISTV.test(L) && /[,;]/.test(R)){
+        const items = R.replace(/\.$/,"").split(/\s*[;,]\s*|\s+et\s+(?=[a-zà-ÿ])/).map(x=>x.trim()).filter(x=>x && x.length <= 90);
+        if(items.length >= 2){ const Lst = {t:L, items}; X.lists.push(Lst); p.k = "ul"; p.t = L; p.items = items; return; }
+      }
+      if(termOk(L) && !/\s(est|sont|a|ont)$/i.test(L)){ const o = mk(cap(R),"def"); X.defs.push({t:stripArt(L), x:cap(R), o}); return; }
+    }
+    sentences(p.x).forEach(raw=>{
+      const s = tidy(raw);
+      if(s.length < 25 && !hasNum(s)) return;
+      if(isForm(s)){ X.forms.push({x:s}); return; }
+      const d = defOf(s);
+      if(d){ const o = mk(s,"def"); X.defs.push({t:d.t, x:s, o}); return; }
+      if(isTrap(s) || isCmp(s)){ const o = mk(s,"trap"); X.traps.push({x:s, o}); return; }
+      if(isEx(s)){ X.ex.push({x:s}); return; }
+      if(hasNum(s)){ const o = mk(s,"num"); X.nums.push({x:s, o}); return; }
+      X._c.push(mk(s, CUE.test(s) && /retenir|essentiel|important|fondamental/i.test(s) ? "must" : "key"));
+    });
+  });
+  return X;
+}
+
+function numLabel(s){
+  const t = (typeof numTargets === "function" ? numTargets(s) : [])[0], m = t ? {0:t.m, index:t.i} : s.match(NUMRX);
+  if(!m) return short(s, 40);
+  if(/\b(1[0-9]{3}|20[0-9]{2})\b/.test(m[0])){
+    const seg = x => x.trim().split(/\s+/).filter(Boolean);
+    const aft = s.slice(m.index + m[0].length), parts = aft.split(/[,;:.()]/).map(seg);
+    const bef = seg(s.slice(0, m.index).replace(/\s*(le|en|du|au|dans la nuit du|à partir de|depuis)\s*$/i,"").split(/[,;:.()]/).pop());
+    let ph = parts[0].length >= 2 ? parts[0] : (parts[1] && parts[1].length >= 2 ? parts[1] : null);
+    if(ph && /^(après|avant|pendant|lors|puis|depuis|dans|par|pour|sous|grâce)\b/i.test(ph[0]) && bef.length >= 2) ph = null;
+    if(!ph){ const b = bef.slice(-6); return b.length ? m[0] + " — " + (bef.length > 6 ? "…" : "") + b.join(" ").replace(/^(et|puis|mais)\s+/i,"") : m[0]; }
+    const txt = ph.slice(0,6).join(" ").replace(/[,;:]$/,"");
+    return txt ? m[0] + " — " + txt + (ph.length > 6 ? "…" : "") : m[0];
+  }
+  let after = s.slice(m.index + m[0].length).split(/[,;:.()]/)[0].trim(), v = (" " + after).search(VERB);
+  if(v >= 0) after = (" " + after).slice(0, v).trim();
+  after = after.split(/\s+/).slice(0,4).join(" ");
+  let lab = (m[0] + " " + after).trim();
+  if(!after){ const before = s.slice(0, m.index).split(/[,;:.()]/).pop().trim().split(/\s+/).slice(-2).join(" "); lab = (before + " " + m[0]).trim(); }
+  return cap(lab);
+}
+const VERB = /\s(n'est|n'ont|ne\s|confirme|confirment|traduit|traduisent|associe|associent|nécessite|nécessitent|est|sont|a|ont|permet|permettent|peut|peuvent|doit|doivent|entraîne|entraînent|provoque|provoquent|favorise|favorisent|représente|représentent|concerne|concernent|touche|touchent|constitue|constituent|repose|reposent|dépend|dépendent|reste|restent|devient|deviennent|apparaît|apparaissent|survient|surviennent|augmente|augmentent|diminue|diminuent|varie|varient|joue|jouent|comprend|comprennent|implique|impliquent|existe|existent|atteint|atteignent|dépasse|dépassent|se|s')\b/i;
+function labelOf(s){
+  s = String(s||"").replace(/[«»"]/g,"").trim();
+  const m = s.search(VERB);
+  if(m > 0){ const head = s.slice(0,m).trim().replace(/[,;:]$/,""), w = head.split(/\s+/); if(w.length <= 7 && !PRON.test(head)) return stripArt(head); }
+  const w = s.split(/\s+/); return w.slice(0,6).join(" ").replace(/[,;:.]$/,"") + (w.length > 6 ? "…" : "");
+}
+RV.labelOf = labelOf;
+
+function analyzeCourse(text, title){
+  const st = parseStructure(text, title), S = [];
+  const chapters = st.chapters.map((c, ci)=>({title:c.title, raw:[c.title].concat(...c.subs.map(s=>[s.title].concat(s.lines))).filter(Boolean).join("\n"),
+    subs:c.subs.map(sb=>extractSub(sb, {chTitle:c.title, ci}, S))}));
+  const df = {}, tf = {}, N = S.length || 1;
+  S.forEach(o=>{ const t = toks(o.s); o.tk = [...new Set(t)]; o.tk.forEach(x=>{ df[x] = (df[x]||0) + 1; }); t.forEach(x=>{ tf[x] = (tf[x]||0) + 1; }); });
+  const w = t => Math.log(1 + (tf[t]||0)) * Math.log(1 + N/(df[t]||1));
+  w.idf = t => Math.log(1 + N/(df[t]||1)); w.tf = t => tf[t]||0;
+  S.forEach(o=>{
+    const base = o.tk.reduce((a,t)=>a + w(t), 0) / Math.sqrt(o.tk.length + 1);
+    const th = o.tk.some(t=>o.tt.has(t));
+    o.sc = base * (1 + (CUE.test(o.s)?0.35:0) + (hasNum(o.s)?0.2:0) + (th?0.25:0) + (o.kind==="def"?0.3:0) + (o.kind==="must"?1:0))
+      * (o.s.length < 40 ? 0.6 : 1) * (o.s.length > 320 ? 0.7 : 1);
+  });
+  chapters.forEach(ch=>{
+    ch.subs.forEach(X=>{
+      const c = X._c.slice().sort((a,b)=>b.sc-a.sc), k = Math.max(1, Math.ceil(c.filter(o=>o.kind!=="must").length*0.55));
+      const keep = new Set(c.filter(o=>o.kind==="must").concat(c.filter(o=>o.kind!=="must").slice(0,k)));
+      X.keys = c.filter(o=>keep.has(o)).sort((a,b)=>a.pos-b.pos).map(o=>({x:o.s, label:labelOf(o.s), o}));
+    });
+    const pool = [];
+    ch.subs.forEach(X=>{ X.defs.forEach(d=>{ if(d.o){ d.o.t = d.t; pool.push(d.o); } }); X.keys.forEach(k=>pool.push(k.o)); X.nums.forEach(n=>pool.push(n.o)); });
+    const n = pool.length >= 12 ? 5 : pool.length >= 6 ? 4 : pool.length >= 4 ? 3 : 0;
+    ch.ess = pool.slice().sort((a,b)=>b.sc-a.sc).slice(0,n).sort((a,b)=>a.pos-b.pos).map(o=>(o.t && !norm(o.s).includes(norm(o.t))) ? o.t + " : " + o.s : o.s);
+  });
+  const cards = buildCards(chapters, w);
+  const outline = chapters.map(ch=>finalizeCh(ch));
+  return {title:st.title, outline, cards, raw:chapters.map(c=>c.raw)};
+}
+
+function finalizeCh(ch){
+  const subs = ch.subs.map(X=>({title:X.title||"", paras:X.paras.map(p=>p.k==="ul" ? {k:"ul", t:p.t||"", items:p.items} : {k:"p", x:p.x}),
+    defs:X.defs.map(d=>({t:d.t, x:d.x})), keys:X.keys.map(k=>({x:k.x, label:k.label})), lists:X.lists.map(l=>({t:l.t||"", items:l.items, names:l.names, mn:l.mn})),
+    nums:X.nums.map(n=>({x:n.x, label:numLabel(n.x)})), ex:X.ex.map(e=>({x:e.x})), traps:X.traps.map(t=>({x:t.x})), forms:X.forms.map(f=>({x:f.x}))}));
+  const items = [];
+  subs.forEach(s=>{
+    s.defs.forEach(d=>items.push("• " + (d.t ? d.t + " : " : "") + d.x));
+    s.keys.forEach(k=>items.push("• " + k.x));
+    s.lists.forEach(l=>items.push("• " + (l.t ? l.t + " : " : "") + l.items.join(" ; ")));
+    s.nums.forEach(n=>items.push("• " + n.x));
+    s.traps.forEach(t=>items.push("• Attention : " + t.x));
+    s.forms.forEach(f=>items.push("• " + f.x));
+  });
+  return {v:3, title:ch.title, ess:ch.ess||[], subs, items};
+}
+
+function buildCards(chapters, w){
+  const cards = [], seen = new Set();
+  const seenQA = new Set();
+  const add = (q,a,type,lvl,sec,src)=>{
+    q = String(q||"").trim(); a = String(a||"").trim();
+    let k = norm(q), n = 2;
+    if(!q || !a || seenQA.has(k + "|" + norm(a))) return;
+    seenQA.add(k + "|" + norm(a));
+    while(seen.has(k) && n < 9){ q = q.replace(/\s*\(\d\)$/,"") + " (" + n + ")"; k = norm(q); n++; }
+    seen.add(k);
+    cards.push({id:uid(), q, a, type, lvl, sec, src:src||"", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
+  };
+  chapters.forEach(ch=>ch.subs.forEach(X=>{
+    const sec = ch.title, where = X.title || ch.title, ctx = where.replace(/^([IVXLC]+|[A-H]|\d+(?:\.\d+)*)\s*[.)\-–—]?\s+/,"");
+    const cloze = (s, i, len)=> "Complète (" + short(ctx, 50) + ") : " + s.slice(0,i) + "＿＿＿" + s.slice(i + len);
+    X.defs.forEach(d=>{
+      if(!d.t || flat(d.t) === flat(d.x)) return;
+      add(isBareName(d.t) ? "« "+d.t+" » : de quoi s'agit-il ?" : "Qu'est-ce que « "+d.t+" » ?", d.x, "def", d.x.length > 170 ? "moyen" : "facile", sec, d.x);
+      const masked = d.x.replace(new RegExp("(?:l'|le |la |les |un |une )?" + escRx(d.t), "ig"), "＿＿＿");
+      if(masked.length >= 30 && masked.length <= 260 && flat(masked).length > flat(d.t).length) add("Quel terme correspond à : « " + masked + " » ?", d.t, "def", "moyen", sec, d.x);
+    });
+    X.lists.forEach(L=>{
+      if(L.items.length < 2) return;
+      const n = L.items.length, ans = (L.names || L.items).join(" ; ");
+      const q = L.t ? "« " + short(L.t, 140) + " » : cite les " + n + " éléments." : "Cite les " + n + " éléments énumérés dans « " + where + " ».";
+      add(q, ans + (L.mn ? "\n🧠 Initiales : " + L.mn : ""), "key", n >= 5 ? "difficile" : "moyen", sec, L.t);
+    });
+    X.nums.forEach(nm=>{
+      const s = nm.x; if(s.length > 300) return;
+      numTargets(s).slice(0,3).forEach(t=>add(cloze(s, t.i, t.m.length), t.m + " — " + s, "fact", "moyen", sec, s));
+    });
+    const ks = X.keys.slice().sort((a,b)=>b.o.sc-a.o.sc).slice(0, Math.max(1, Math.ceil(X.keys.length/2)));
+    ks.forEach(k=>{
+      const s = k.x; if(s.length > 280) return;
+      const lab = k.label || "", lw = lab.split(/\s+/).length, li = lab ? s.toLowerCase().indexOf(lab.toLowerCase()) : -1;
+      if(lab && !/…$/.test(lab) && lw <= 5 && li >= 0 && lab.length < s.length*0.5){ add(cloze(s, li, lab.length), lab + " — " + s, "key", "moyen", sec, s); return; }
+      let best = null, bw = 0;
+      s.split(/\s+/).forEach((wd,i)=>{
+        const clean = wd.replace(/^[(«"']+|[)»"',.;:!?]+$/g,"").replace(/^(l|d|qu|n|s|c|j)'/i,""), t = toks(clean)[0];
+        if(!t || clean.length < 5 || /ment$|(ait|aient|erait|eront|ons|ez)$/i.test(clean)) return;
+        const v = w.idf(t) * (1 + 0.3*Math.min(w.tf(t), 3)) + clean.length/40;
+        if(v > bw){ bw = v; best = clean; }
+      });
+      if(!best) return;
+      const m = s.match(new RegExp("(^|[^A-Za-zÀ-ÿ])(" + escRx(best) + ")(?=$|[^A-Za-zÀ-ÿ])"));
+      if(m) add(cloze(s, m.index + m[1].length, best.length), best + " — " + s, "key", "moyen", sec, s);
+    });
+    X.traps.forEach(t=>add("Quelle erreur faut-il éviter à propos de « " + where + " » ?", t.x, "trap", "moyen", sec, t.x));
+    X.forms.forEach(f=>{ const i = f.x.indexOf("="); if(i > 0) add("Formule : complète « " + f.x.slice(0,i).trim() + " = … »", f.x, "fact", "difficile", sec, f.x); });
+  }));
+  return cards;
+}
+
+/* ================= 5. IA (clé utilisateur) : reformule, puis tout est vérifié ================= */
+function numsIn(s){ return (String(s).match(/\d+(?:[.,]\d+)?/g)||[]).map(n=>n.replace(",",".")); }
+function ctxOf(text){ return {flat:flat(text), tok:new Set(toks(text)), nums:new Set(numsIn(text))}; }
+function supported(x, C, ratio){
+  if(!x) return false;
+  if(numsIn(x).some(n=>!C.nums.has(n))) return false;
+  const tk = [...new Set(toks(x))]; if(!tk.length) return true;
+  return tk.filter(t=>C.tok.has(t)).length / tk.length >= (ratio||0.6);
+}
+const srcOk = (src, C)=> !src || flat(src).length < 12 || C.flat.includes(flat(src));
+const AIP = (title, t)=>`Tu es un professeur expert qui prépare des fiches de révision À PARTIR D'UN COURS FOURNI.
+RÈGLE ABSOLUE : utilise UNIQUEMENT le texte ci-dessous. N'ajoute aucune connaissance extérieure, aucun exemple, aucun chiffre absent du texte. Tu peux condenser et reformuler sans changer le sens, en gardant les termes techniques exacts, les chiffres, unités et dates.
+Sois EXHAUSTIF : chaque définition, chaque énumération, chaque chiffre ou date, chaque mise en garde du texte doit apparaître.
+Chapitre : « ${title} »
+Réponds en JSON strict :
+{"essentiel":[{"x":"idée essentielle du chapitre en 1 phrase","src":"extrait exact"}],
+"subs":[{"title":"titre de sous-partie tel qu'écrit dans le texte, sinon \\"\\"",
+ "defs":[{"t":"terme","x":"définition fidèle et concise","src":"extrait exact"}],
+ "keys":[{"x":"point clé : une idée, une phrase courte","label":"2 à 5 mots du texte","src":"extrait exact"}],
+ "lists":[{"t":"ce que la liste énumère","items":["élément"],"src":"extrait exact"}],
+ "nums":[{"x":"chiffre ou date avec son contexte","src":"extrait exact"}],
+ "ex":[{"x":"exemple donné par le texte","src":"extrait exact"}],
+ "traps":[{"x":"erreur à éviter ou notions à ne pas confondre","src":"extrait exact"}]}],
+"cards":[{"q":"question précise","a":"réponse courte (2 phrases max)","type":"def|fact|key|cmp|trap","d":"facile|moyen|difficile","src":"extrait exact"}]}
+"src" = copie EXACTE, mot pour mot, d'un passage du texte (40 à 150 caractères) qui prouve l'élément.
+"essentiel" : 3 à 5 éléments. Cartes : une par définition, une par énumération (« Quels sont les N … ? »), une par chiffre important, une par point clé. La question ne contient jamais la réponse.
+TEXTE :
+"""
+${t}
+"""`;
+function splitChunks(t, max){
+  const out = []; let cur = "";
+  t.split("\n").forEach(l=>{ if(cur && (cur + l).length > max){ out.push(cur); cur = ""; } cur += l + "\n"; });
+  if(cur.trim()) out.push(cur); return out;
+}
+const covered = (x, arr, f)=>{ const a = new Set(toks(x)); return arr.some(y=>{ const b = toks(f ? f(y) : y); if(!b.length || !a.size) return false; return b.filter(t=>a.has(t)).length / Math.min(a.size, new Set(b).size) >= 0.6; }); };
+
+async function aiAnalyze(text, title, onProg){
+  const base = analyzeCourse(text, title), stats = {kept:0, dropped:0, failed:0};
+  const aiCards = [];
+  for(let ci=0; ci<base.outline.length; ci++){
+    const ch = base.outline[ci], chunks = splitChunks(base.raw[ci], 5000);
+    const res = {ess:[], subs:[], cards:[]}; let ok = true;
+    for(let k=0; k<chunks.length; k++){
+      if(onProg) onProg(ci+1, base.outline.length);
+      const out = await aiCall(AIP(ch.title, chunks[k]), true);
+      let j = null; try{ j = out && JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,"")); }catch(e){}
+      if(!j){ ok = false; break; }
+      const C = ctxOf(chunks[k]);
+      const keep = (o, f)=>{ const good = o && f(o) && srcOk(o.src, C); if(good) stats.kept++; else stats.dropped++; return good; };
+      (j.essentiel||[]).forEach(e=>{ if(keep(e, e=>supported(e.x, C))) res.ess.push(String(e.x).trim()); });
+      (j.subs||[]).forEach(s=>{
+        const sub = {title:String(s.title||"").trim(), defs:[], keys:[], lists:[], nums:[], ex:[], traps:[]};
+        (s.defs||[]).forEach(d=>{ if(keep(d, d=>d.t && supported(d.t, C, 0.99) && supported(d.x, C))) sub.defs.push({t:stripArt(d.t), x:cap(String(d.x).trim())}); });
+        (s.keys||[]).forEach(d=>{ if(keep(d, d=>supported(d.x, C))) sub.keys.push({x:cap(String(d.x).trim()), label:(d.label && supported(d.label, C, 0.99)) ? cap(String(d.label).trim()) : labelOf(d.x)}); });
+        (s.lists||[]).forEach(d=>{ const items = (d.items||[]).map(String).filter(i=>supported(i, C, 0.5)); if(keep(d, d=>items.length >= 2 && supported(d.t||"x", C, 0.5))) sub.lists.push({t:cap(String(d.t||"").trim()), items}); });
+        (s.nums||[]).forEach(d=>{ if(keep(d, d=>numsIn(d.x).length && supported(d.x, C))) sub.nums.push({x:cap(String(d.x).trim()), label:numLabel(String(d.x))}); });
+        (s.ex||[]).forEach(d=>{ if(keep(d, d=>supported(d.x, C))) sub.ex.push({x:cap(String(d.x).trim())}); });
+        (s.traps||[]).forEach(d=>{ if(keep(d, d=>supported(d.x, C))) sub.traps.push({x:cap(String(d.x).trim())}); });
+        res.subs.push(sub);
+      });
+      (j.cards||[]).forEach(c=>{
+        const na = norm(c && c.a), leak = na && new RegExp("(^|[^a-z0-9])" + escRx(na) + "($|[^a-z0-9])").test(norm(c.q));
+        if(keep(c, c=>c.q && c.a && !leak && supported(c.a, C) && supported(c.q, C, 0.5))) res.cards.push({q:String(c.q).trim(), a:String(c.a).trim(), type:TYPES[c.type] ? c.type : "def", lvl:c.d||"", sec:ch.title, src:c.src||""});
+      });
+    }
+    if(!ok){ stats.failed++; continue; }
+    if(res.ess.length >= 2) ch.ess = res.ess.slice(0,5);
+    res.subs.forEach(as=>{
+      let ls = ch.subs.find(s=>flat(s.title) === flat(as.title)) || ch.subs.find(s=>s.title && as.title && (flat(s.title).includes(flat(as.title)) || flat(as.title).includes(flat(s.title))));
+      if(!ls && !as.title) ls = ch.subs[0];
+      if(!ls){ ls = {title:as.title, paras:[], defs:[], keys:[], lists:[], nums:[], ex:[], traps:[], forms:[]}; ch.subs.push(ls); }
+      if(!ls._ai){ ls._ai = true; ls._loc = {defs:ls.defs, keys:ls.keys, lists:ls.lists, nums:ls.nums, ex:ls.ex, traps:ls.traps}; ls.defs = []; ls.keys = []; ls.lists = []; ls.nums = []; ls.ex = []; ls.traps = []; }
+      ["defs","keys","lists","nums","ex","traps"].forEach(f=>ls[f].push(...as[f]));
+    });
+    ch.subs.forEach(ls=>{
+      if(!ls._ai) return;
+      const L = ls._loc;
+      L.defs.forEach(d=>{ if(!ls.defs.some(a=>flat(a.t) === flat(d.t) || flat(a.t).includes(flat(d.t)) || flat(d.t).includes(flat(a.t)))) ls.defs.push(d); });
+      if(!ls.keys.length) ls.keys = L.keys;
+      L.lists.forEach(l=>{ if(!ls.lists.some(a=>a.items.length === l.items.length && covered(l.items.join(" "), [a.items.join(" ")]))) ls.lists.push(l); });
+      const aiText = [].concat(ls.defs.map(d=>d.x), ls.keys.map(k=>k.x), ls.nums.map(n=>n.x), ls.lists.map(l=>l.items.join(" "))).join(" ");
+      const aiNums = new Set(numsIn(aiText));
+      L.nums.forEach(n=>{ if(numsIn(n.x).some(x=>!aiNums.has(x))) ls.nums.push(n); });
+      if(!ls.ex.length) ls.ex = L.ex;
+      L.traps.forEach(t=>{ if(!covered(t.x, ls.traps, y=>y.x)) ls.traps.push(t); });
+      delete ls._ai; delete ls._loc;
+    });
+    const fin = refreshCh(ch);
+    base.outline[ci] = fin;
+    aiCards.push(...res.cards.map(c=>Object.assign(c, {_ch:ch.title})));
+  }
+  const byCh = {};
+  aiCards.forEach(c=>{ (byCh[c._ch] = byCh[c._ch] || []).push(c); });
+  const seen = new Set(), cards = [];
+  const push = c=>{ const k = norm(c.q); if(seen.has(k)) return; seen.add(k); cards.push({id:uid(), q:c.q, a:c.a, type:c.type, lvl:c.lvl||"", sec:c.sec, src:c.src||"", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]}); };
+  aiCards.forEach(push);
+  base.cards.forEach(c=>{
+    const ai = byCh[c.sec] || [];
+    if(!ai.length) return push(c);
+    const hay = ai.map(x=>flat(x.q + " " + x.a)).join(" ");
+    if(c.type === "def"){ const m = c.q.match(/«\s*(.+?)\s*»/); if(c.q.startsWith("Quel terme")) { if(!hay.includes(flat(c.a))) push(c); return; } if(m && hay.includes(flat(m[1]))) return; return push(c); }
+    if(c.type === "key" && /^Complète/.test(c.q)) return;
+    if(c.type === "fact" && /^Complète/.test(c.q)){ const n = c.a.split(" — ")[0]; if(hay.includes(flat(n))) return; }
+    push(c);
+  });
+  return {title:base.title, outline:base.outline, cards, stats};
+}
+function refreshCh(ch){
+  return finalizeCh({title:ch.title, ess:ch.ess, subs:ch.subs.map(s=>({title:s.title, paras:s.paras||[], defs:s.defs,
+    keys:s.keys.map(k=>({x:k.x, label:k.label||labelOf(k.x)})), lists:s.lists, nums:s.nums, ex:s.ex, traps:s.traps, forms:s.forms||[]}))});
+}
+RV.analyzeCourse = analyzeCourse; RV.aiAnalyze = aiAnalyze;
+
+/* ================= 6. BRANCHEMENT DANS L'APP ================= */
+analyzeText = (t, ti) => (window.__ai && window.__ai.text === t) ? window.__ai.res : analyzeCourse(t, ti);
+
+const _save = save;
+save = function(){ try{ _save(); }catch(e){ toast("⚠️ Stockage plein : supprime un paquet ou exporte une sauvegarde"); } };
+
+async function pdfToText(file){
+  pdfjsLib.GlobalWorkerOptions.workerSrc = CDN + "/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+  const pdf = await pdfjsLib.getDocument({data: await file.arrayBuffer()}).promise, pages = [];
+  for(let p=1; p<=pdf.numPages; p++){
+    const page = await pdf.getPage(p), tc = await page.getTextContent();
+    pages.push({h:page.getViewport({scale:1}).height, items:tc.items});
+    if(p % 3 === 0 || p === pdf.numPages) toast("PDF : page " + p + "/" + pdf.numPages + "…");
+  }
+  let text = pdfLayout(pages);
+  if(text.replace(/\s/g,"").length < 60 * Math.min(pdf.numPages, 3) && window.Tesseract){
+    toast("PDF scanné : lecture des images (OCR)…");
+    const worker = await Tesseract.createWorker("fra"), parts = [];
+    for(let p=1; p<=Math.min(pdf.numPages, 25); p++){
+      const page = await pdf.getPage(p), vp = page.getViewport({scale:2}), cv = document.createElement("canvas");
+      cv.width = vp.width; cv.height = vp.height;
+      await page.render({canvasContext:cv.getContext("2d"), viewport:vp}).promise;
+      parts.push((await worker.recognize(cv)).data.text || "");
+      toast("OCR : page " + p + "/" + Math.min(pdf.numPages, 25) + "…");
+    }
+    await worker.terminate();
+    text = reflowPlain(cleanOCR(parts.join("\n\n")));
+  }
+  return text;
+}
+readDoc = async function(file){
+  toast("Lecture de " + file.name + "…");
+  const ext = (file.name.split(".").pop()||"").toLowerCase();
+  try{
+    let text = "";
+    if(ext === "pdf"){
+      if(!window.pdfjsLib) throw new Error("pdf.js indisponible (connexion requise)");
+      text = await pdfToText(file);
+    } else if(ext === "docx"){
+      if(!window.mammoth) throw new Error("mammoth indisponible (connexion requise)");
+      text = htmlToText((await mammoth.convertToHtml({arrayBuffer: await file.arrayBuffer()})).value);
+    } else if(ext === "pptx"){
+      if(!window.JSZip) throw new Error("JSZip indisponible (connexion requise)");
+      const zip = await JSZip.loadAsync(await file.arrayBuffer());
+      const slides = Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>+a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
+      const dec = s => s.replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,"&");
+      const parts = [];
+      for(const s of slides){
+        const xml = await zip.files[s].async("string");
+        const ps = (xml.match(/<a:p>[\s\S]*?<\/a:p>/g)||[]).map(p=>dec((p.match(/<a:t>([^<]*)<\/a:t>/g)||[]).map(t=>t.replace(/<\/?a:t>/g,"")).join("")).trim()).filter(Boolean);
+        if(!ps.length) continue;
+        parts.push("## " + ps[0]); ps.slice(1).forEach(p=>parts.push("- " + p));
+      }
+      text = parts.join("\n");
+    } else text = cleanText(await file.text());
+    if(!text || text.replace(/\s/g,"").length < 20) throw new Error("texte non trouvé dans ce fichier");
+    VIEW = {name:"extract", text, src:file.name};
+    render();
+  }catch(err){ toast("Échec : " + err.message); }
+};
+ocrImage = async function(file){
+  toast("📸 Analyse de l'image… (10 à 40 s)");
+  try{
+    if(!window.Tesseract) throw new Error("OCR indisponible (connexion requise)");
+    const worker = await Tesseract.createWorker("fra"), res = await worker.recognize(file);
+    await worker.terminate();
+    const text = res.data.text || "";
+    if(text.replace(/\s/g,"").length < 10) throw new Error("peu de texte détecté");
+    VIEW = {name:"extract", text:reflowPlain(cleanOCR(text)), src:"Photo"};
+    render();
+  }catch(err){ toast("OCR : " + err.message); }
+};
+
+const _vExtract = vExtract;
+vExtract = function(){
+  _vExtract();
+  const ta = $("#x-text"), nm = $("#x-new");
+  if(!ta || !nm) return;
+  ta.insertAdjacentHTML("afterend", '<div class="muted" style="font-size:12px;margin-top:6px">Les lignes « # » sont les titres détectés (chapitres et sous-parties). Corrige-les si besoin : la fiche suit ce plan.</div>');
+  if(!nm.value){
+    const h1 = (VIEW.text||"").match(/^#\s+(.+)$/m), src = VIEW.src||"";
+    const guess = h1 ? h1[1] : (/\.\w{2,4}$/.test(src) ? src.replace(/\.\w{2,4}$/,"").replace(/[_-]+/g," ") : "");
+    if(guess) nm.value = guess.slice(0,60);
+  }
+  if(!(S.ai && S.ai.key)) return;
+  const b = document.createElement("button");
+  b.className = "btn"; b.style.marginTop = "14px"; b.textContent = "✨ Analyse IA vérifiée (recommandé)";
+  $("#x-go").before(b);
+  b.onclick = async ()=>{
+    const text = ta.value; b.disabled = true;
+    try{
+      const res = await aiAnalyze(text, nm.value.trim(), (i,n)=>{ b.textContent = "✨ Chapitre " + i + "/" + n + "…"; });
+      window.__ai = {text, res};
+      toast("✅ " + res.stats.kept + " éléments vérifiés · " + res.stats.dropped + " rejetés" + (res.stats.failed ? " · " + res.stats.failed + " chapitre(s) en analyse locale" : ""));
+      $("#x-go").click(); b.remove();
+    }catch(e){ b.disabled = false; b.textContent = "✨ Analyse IA vérifiée (recommandé)"; toast(e.message); }
+  };
+};
+
+/* ================= 7. LECTURE DES ANCIENS PAQUETS ================= */
+function itemToBlock(it){
+  it = String(it||"").replace(/^[•\-]\s*/,"").trim();
+  let m = it.match(/^(d[ée]finitions?|d[ée]f\.)\s*[:：]\s*(.+)$/i); if(m) return {k:"def", x:m[2]};
+  m = it.match(/^exemples?\s*[:：]\s*(.+)$/i); if(m) return {k:"ex", x:m[1]};
+  m = it.match(/^(points? cl[eé]s?|phrases? cl[eé]s?|[àa] retenir|l'essentiel)\s*[:：]\s*(.+)$/i); if(m) return {k:"key", x:m[2]};
+  m = it.match(/^(attention|pi[eè]ges?)\s*[:：]\s*(.+)$/i); if(m) return {k:"trap", x:m[2]};
+  m = it.match(/^(.{2,70}?)\s+[—:]\s+(.{4,})$/); if(m && termOk(m[1])) return {k:"def", t:m[1], x:m[2]};
+  return {k:"text", x:it};
+}
+function chaptersOf(d){
+  return (d.outline||[]).map(ch=>{
+    if(ch.v === 3 && ch.subs) return ch;
+    const sub = {title:"", paras:[], defs:[], keys:[], lists:[], nums:[], ex:[], traps:[], forms:[]};
+    (ch.blocks || (ch.items||[]).map(itemToBlock)).forEach(b=>{
+      if(b.k === "tab"){ const items = (b.rows||[]).slice(1).map(r=>r.join(" – ")); sub.lists.push({t:b.t||"Tableau", items}); sub.paras.push({k:"ul", t:b.t||"", items}); return; }
+      sub.paras.push({k:"p", x:b.t ? b.t + " : " + b.x : b.x});
+      if(b.k === "def") sub.defs.push({t:b.t||"", x:b.x});
+      else if(b.k === "ex") sub.ex.push({x:b.x});
+      else if(b.k === "trap") sub.traps.push({x:b.x});
+      else if(hasNum(b.x||"")) sub.nums.push({x:b.x, label:numLabel(b.x)});
+      else sub.keys.push({x:b.x, label:labelOf(b.x)});
+    });
+    return {title:ch.title, ess:[], subs:[sub], items:ch.items||[], mnemo:ch.mnemo};
+  });
+}
+RV.chaptersOf = chaptersOf;
+function secMastery(d, ch){
+  const cs = d.cards.filter(c=>c.sec && c.sec === ch.title);
+  return cs.length ? Math.round(cs.filter(c=>(c.interval||0) >= 7).length / cs.length * 100) : null;
+}
+
+/* ================= 8. STYLES ================= */
+const css = document.createElement("style");
+css.textContent = `
+.rv-f{background:var(--card);border-radius:20px;padding:16px}
+.rv-f h2{margin:0;font-size:21px}.rv-f .sub{color:var(--muted);font-size:12px;margin-top:3px}
+.rv-box{background:var(--card2);border-radius:16px;padding:12px 14px;margin-top:12px;font-size:13.5px;line-height:1.5}
+.rv-box summary{font-weight:800;cursor:pointer;list-style:none}.rv-box summary::-webkit-details-marker{display:none}
+.rv-box ul{margin:8px 0 0;padding-left:18px}.rv-box li{margin:4px 0}
+.rv-plan a{display:flex;gap:8px;align-items:center;color:var(--txt);text-decoration:none;padding:5px 0;font-size:13.5px}
+.rv-n{min-width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#13261a;flex:0 0 auto}
+.rv-ch{margin-top:16px;border-radius:18px;overflow:hidden;background:var(--card2)}
+.rv-ch-h{padding:11px 14px;font-weight:800;color:#13261a;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.rv-ch-b{padding:4px 14px 14px}
+.rv-ess{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-top:10px}
+.rv-lbl{font-size:11px;font-weight:800;letter-spacing:.6px;color:var(--muted);margin:14px 0 6px;text-transform:uppercase}
+.rv-st{font-weight:800;font-size:14px;margin:16px 0 2px;padding-top:10px;border-top:1px solid var(--line)}
+.rv-it{font-size:13.5px;line-height:1.55;margin:6px 0;padding-left:12px;border-left:3px solid var(--line)}
+.rv-it b{color:var(--txt)}
+.rv-it.def{border-color:#9fe0b4}.rv-it.key{border-color:#c9b6ff}.rv-it.num{border-color:#ffd59e}.rv-it.ex{border-color:#9fd3ff;font-style:italic}.rv-it.trap{border-color:#ffb4a2}.rv-it.form{border-color:#e7b6ff;font-family:ui-monospace,Menlo,monospace}
+.rv-it ol,.rv-it ul{margin:4px 0 0;padding-left:20px}
+.rv-mn{display:inline-block;margin-top:4px;font-size:12px;color:#d9ccff;background:#2b2640;border-radius:8px;padding:2px 8px}
+.rv-it .hl,.rv-cours .hl,.rv-ess .hl{white-space:nowrap}.rv-ch-h .pill{white-space:nowrap;flex:0 0 auto}
+.rv-lex{columns:1}.rv-lex div{break-inside:avoid;margin:6px 0;font-size:13px}
+.rv-ctrl{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.rv-ctrl button{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:99px;padding:8px 12px;font-size:12.5px;font-weight:700;cursor:pointer}
+.rv-ctrl button.on{background:#c9b6ff;color:#1d1440;border-color:#c9b6ff}
+.rv-mmwrap{overflow:auto;-webkit-overflow-scrolling:touch;border-radius:18px;background:#171c18;border:1px solid var(--line);max-height:72vh;padding:6px 0}
+.rv-mmwrap svg{display:block}
+.rv-mm-n{cursor:pointer}
+.rv-mm-n:active rect{opacity:.8}
+.rv-cours p{font-size:14.5px;line-height:1.65;margin:8px 0;color:#dfe6df}
+.rv-cours ul{margin:6px 0 10px;padding-left:20px;font-size:14px;line-height:1.6;color:#dfe6df}
+.rv-cours .rv-st{font-size:15px}
+@media print{
+  html,body{background:#fff !important;color:#000 !important}
+  nav.bottom,header.top,.tabs,#fprint,.toast,.rv-noprint{display:none !important}
+  .rv-f,.rv-ch,.rv-box,.rv-ess{background:#fff !important;color:#000 !important;border:1px solid #ccc}
+  .rv-it,.rv-it b,.rv-f .sub,.rv-lbl{color:#000 !important}
+  .rv-ch{break-inside:auto}
+}`;
+document.head.appendChild(css);
+
+/* ================= 9. FICHE DE RÉVISION ================= */
+const hi = s => esc(s).replace(new RegExp(NUMRX.source, "g"), '<span class="hl">$1</span>');
+function boldTerm(x, t){
+  if(!t) return hi(x);
+  const h = hi(x), r = new RegExp("(" + escRx(esc(t)) + ")", "i");
+  return r.test(h) ? h.replace(r, "<b>$1</b>") : "<b>" + esc(t) + "</b> : " + h;
+}
+function advice(chs){
+  let nd = 0, nl = 0, nn = 0, nt = 0, ny = 0, nf = 0;
+  chs.forEach(c=>c.subs.forEach(s=>{ nd += s.defs.length; nl += s.lists.length; nn += s.nums.length; nt += s.traps.length; nf += (s.forms||[]).length; s.nums.forEach(n=>{ if(/\b(1[0-9]{3}|20[0-9]{2})\b/.test(n.x)) ny++; }); }));
+  const t = ["<b>Lecture active</b> : lis « L'essentiel » d'un chapitre, ferme la fiche et récite-le de mémoire. Puis vérifie : ce que tu as oublié, c'est ce que tu dois revoir (Atelier → Feuille blanche)."];
+  if(nd) t.push("<b>" + nd + " définition" + (nd>1?"s":"") + "</b> : révise-les dans les deux sens, terme → définition puis définition → terme (les flashcards le font). Dis la réponse à voix haute avant de retourner la carte.");
+  if(nl) t.push("<b>" + nl + " liste" + (nl>1?"s":"") + " à connaître</b> : retiens d'abord le nombre d'éléments, puis les initiales 🧠, puis le détail de chaque élément.");
+  if(ny >= 3) t.push("<b>Dates</b> : reconstruis la frise chronologique de mémoire avant de la relire.");
+  else if(nn) t.push("<b>" + nn + " chiffre" + (nn>1?"s":"") + " clé" + (nn>1?"s":"") + "</b> : apprends chaque chiffre avec son unité et son contexte, pas seul.");
+  if(nf) t.push("<b>Formules</b> : réécris-les de mémoire et explique chaque terme.");
+  if(nt) t.push("<b>" + nt + " piège" + (nt>1?"s":"") + "</b> : relis-les la veille de l'évaluation, ce sont les erreurs classiques.");
+  t.push("<b>Carte mentale</b> : en mode révision, retrouve le contenu de chaque branche avant de l'ouvrir. Une branche oubliée = une partie à retravailler.");
+  const plan = ["<b>Jour 0</b> : lecture active + quiz 5 minutes", "<b>J+1</b> : flashcards", "<b>J+3</b> : quiz classique", "<b>J+7</b> : carte mentale de mémoire + feuille blanche", "<b>J+14</b> : quiz complet ; ensuite l'app espace les révisions toute seule"];
+  return '<details class="rv-box" open><summary>🎯 Comment réviser ce cours</summary><ul>' + t.map(x=>"<li>"+x+"</li>").join("") + '</ul><div class="rv-lbl" style="margin-top:10px">Planning conseillé</div><ul>' + plan.map(x=>"<li>"+x+"</li>").join("") + '</ul></details>';
+}
+function subHTML(s){
+  let h = "";
+  if(s.defs.length) h += '<div class="rv-lbl">📖 Définitions</div>' + s.defs.map(d=>'<div class="rv-it def">' + boldTerm(d.x, d.t) + '</div>').join("");
+  if(s.keys.length) h += '<div class="rv-lbl">⭐ Points clés</div>' + s.keys.map(k=>'<div class="rv-it key">' + hi(k.x) + '</div>').join("");
+  if(s.lists.length) h += '<div class="rv-lbl">📋 À connaître par cœur</div>' + s.lists.map(l=>'<div class="rv-it key">' + (l.t ? "<b>" + hi(l.t) + "</b> (" + l.items.length + ")" : "<b>" + l.items.length + " éléments</b>") + '<ol>' + l.items.map(i=>"<li>" + hi(i) + "</li>").join("") + '</ol>' + (l.mn ? '<span class="rv-mn">🧠 Initiales : ' + esc(l.mn) + '</span>' : '') + '</div>').join("");
+  if(s.nums.length) h += '<div class="rv-lbl">🔢 Chiffres et dates</div>' + s.nums.map(n=>'<div class="rv-it num">' + hi(n.x) + '</div>').join("");
+  if((s.forms||[]).length) h += '<div class="rv-lbl">🧮 Formules</div>' + s.forms.map(f=>'<div class="rv-it form">' + esc(f.x) + '</div>').join("");
+  if(s.ex.length) h += '<div class="rv-lbl">💡 Exemples du cours</div>' + s.ex.map(e=>'<div class="rv-it ex">' + hi(e.x) + '</div>').join("");
+  if(s.traps.length) h += '<div class="rv-lbl">⚠️ Pièges et nuances</div>' + s.traps.map(t=>'<div class="rv-it trap">' + hi(t.x) + '</div>').join("");
+  return h;
+}
+tabFiche = function(d){
+  const chs = chaptersOf(d);
+  if(!chs.length) return '<div class="empty">Importez un cours (onglet Créer) pour générer la fiche de révision.</div>';
+  let nd = 0, np = 0;
+  chs.forEach(c=>c.subs.forEach(s=>{ nd += s.defs.length; np += s.keys.length + s.lists.length + s.nums.length; }));
+  const lex = [];
+  chs.forEach(c=>c.subs.forEach(s=>s.defs.forEach(x=>{ if(x.t) lex.push(x); })));
+  lex.sort((a,b)=>a.t.localeCompare(b.t, "fr"));
+  const dates = [];
+  chs.forEach(c=>c.subs.forEach(s=>s.nums.forEach(n=>{ const m = n.x.match(/\b(1[0-9]{3}|20[0-9]{2})\b/); if(m) dates.push({y:+m[1], x:n.x}); })));
+  dates.sort((a,b)=>a.y-b.y);
+  let h = '<div class="rv-f"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>' + esc(d.name) + '</h2><div class="sub">Fiche de révision · ' + chs.length + ' chapitre' + (chs.length>1?"s":"") + ' · ' + nd + ' définition' + (nd>1?"s":"") + ' · ' + np + ' points à retenir</div></div>'
+    + '<button class="fcol-btn rv-noprint" id="fcol" title="Couleur" style="background:' + (d.color||"#9fe0b4") + '"></button></div>'
+    + advice(chs)
+    + '<div class="rv-box rv-plan"><b>🗺️ Plan</b>' + chs.map((c,i)=>'<a href="#" data-fch="' + i + '"><span class="rv-n" style="background:' + PAL[i%PAL.length] + '">' + (i+1) + '</span>' + esc(c.title.replace(/^\s*([IVXLC]+|[A-H]|\d+(?:\.\d+)*)\s*[.)\-–—]?\s+(?=\S)/,"")) + '</a>').join("") + '</div>';
+  if(dates.length >= 3) h += '<div class="rv-box"><b>📅 Frise chronologique</b>' + dates.slice(0,20).map(e=>'<div class="rv-it num"><b>' + e.y + '</b> — ' + hi(e.x) + '</div>').join("") + '</div>';
+  chs.forEach((c,i)=>{
+    const m = secMastery(d, c);
+    h += '<div class="rv-ch" id="fch-' + i + '"><div class="rv-ch-h" style="background:' + PAL[i%PAL.length] + '"><span>' + esc(numT(i, c.title)) + '</span>' + (m===null?'':'<span class="pill">' + m + '% maîtrisé</span>') + '</div><div class="rv-ch-b">';
+    if(c.ess && c.ess.length) h += '<div class="rv-ess"><div class="rv-lbl" style="margin-top:0">🎯 L\'essentiel</div>' + c.ess.map(x=>'<div class="rv-it key">' + hi(x) + '</div>').join("") + '</div>';
+    c.subs.forEach(s=>{ const b = subHTML(s); if(!b) return; h += (s.title ? '<div class="rv-st">' + esc(s.title) + '</div>' : '') + b; });
+    if(c.mnemo) h += '<div class="memo">🧠 ' + esc(c.mnemo) + '</div>';
+    h += '</div></div>';
+  });
+  if(lex.length) h += '<details class="rv-box"><summary>🔤 Lexique (' + lex.length + ' termes)</summary><div class="rv-lex">' + lex.map(x=>'<div><b>' + esc(x.t) + '</b> : ' + hi(x.x) + '</div>').join("") + '</div></details>';
+  h += '<button class="btn sec" id="fprint" style="margin-top:14px">🖨️ Imprimer / enregistrer en PDF</button></div>';
+  return h;
+};
+
+/* ================= 10. COURS COMPLET (lecture) ================= */
+tabCours = function(d){
+  const chs = chaptersOf(d);
+  if(!chs.length) return '<div class="empty">Aucun cours structuré pour ce paquet.</div>';
+  return '<button class="btn sec" id="tts-course">🔊 Écouter le cours (synthèse vocale)</button><div class="rv-cours">'
+    + chs.map((c,i)=>{
+      const m = secMastery(d, c);
+      return '<div class="rv-ch" id="ch-' + i + '"><div class="rv-ch-h" style="background:' + PAL[i%PAL.length] + '"><span>' + esc(numT(i, c.title)) + '</span>' + (m===null?'':'<span class="pill">' + m + '%</span>') + '</div><div class="rv-ch-b">'
+        + c.subs.map(s=>{
+          const terms = s.defs.map(x=>x.t).filter(Boolean);
+          const body = (s.paras && s.paras.length) ? s.paras.map(p=>{
+            if(p.k === "ul") return (p.t && !s.paras.some(q=>q.k==="p" && q.x.replace(/\s*:\s*$/,"") === p.t) ? '<p><b>' + hi(p.t) + '</b></p>' : '') + '<ul>' + p.items.map(it=>'<li>' + hi(it) + '</li>').join("") + '</ul>';
+            let x = hi(p.x); terms.forEach(t=>{ const r = new RegExp("(" + escRx(esc(t)) + ")", "i"); x = x.replace(r, "<b>$1</b>"); });
+            return '<p>' + x + '</p>';
+          }).join("") : subHTML(s);
+          return (s.title ? '<div class="rv-st">' + esc(s.title) + '</div>' : '') + body;
+        }).join("") + '</div></div>';
+    }).join("") + '</div>';
+};
+
+/* ================= 11. CARTE MENTALE INTERACTIVE ================= */
+function notionsOf(s, col, base){
+  const n = [];
+  s.defs.forEach((d,i)=>{ if(d.t) n.push({id:base+"d"+i, label:d.t, kind:"def", body:d.x, col}); });
+  s.lists.forEach((l,i)=>n.push({id:base+"l"+i, label:(l.t ? short(stripArt(l.t), 40) : l.items.length + " éléments") + " (" + l.items.length + ")", kind:"list", items:l.items, mn:l.mn, col}));
+  s.keys.forEach((k,i)=>n.push({id:base+"k"+i, label:k.label || labelOf(k.x), kind:"key", body:k.x, col}));
+  s.nums.forEach((k,i)=>n.push({id:base+"n"+i, label:k.label || numLabel(k.x), kind:"num", body:k.x, col}));
+  s.traps.forEach((k,i)=>n.push({id:base+"t"+i, label:"⚠ " + labelOf(k.x), kind:"trap", body:k.x, col}));
+  return n;
+}
+function mmTree(d){
+  const chs = chaptersOf(d), root = {id:"r", label:d.name, kids:[], col:"#c9b6ff", kind:"root"};
+  chs.forEach((c,i)=>{
+    const col = PAL[i%PAL.length], cn = {id:"c"+i, label:numT(i, c.title), kids:[], col, kind:"ch", ci:i};
+    const subs = c.subs.map((s,j)=>({s, j, n:notionsOf(s, col, "c"+i+"s"+j)})).filter(x=>x.n.length);
+    const named = subs.filter(x=>x.s.title).length;
+    if(subs.length > 1 && named){
+      subs.forEach(x=>cn.kids.push({id:"c"+i+"s"+x.j, label:x.s.title || "Introduction", kids:x.n.slice(0,14).concat(x.n.length>14 ? [{id:"c"+i+"s"+x.j+"m", label:"+ " + (x.n.length-14) + " autres", kind:"more", ci:i, col}] : []), col, kind:"sub", ci:i}));
+    } else {
+      const all = [].concat(...subs.map(x=>x.n));
+      cn.kids = all.slice(0,16).concat(all.length>16 ? [{id:"c"+i+"m", label:"+ " + (all.length-16) + " autres", kind:"more", ci:i, col}] : []);
+    }
+    root.kids.push(cn);
+  });
+  return root;
+}
+const MM = {};
+function mmState(d, tree){
+  if(!VIEW.mm || VIEW.mm.deck !== d.id){
+    let leaves = 0; tree.kids.forEach(c=>{ leaves += Math.max(1, c.kids.reduce((a,k)=>a + Math.max(1, (k.kids||[]).length), 0)); });
+    VIEW.mm = {deck:d.id, z:1, q:false, v:(window.innerWidth < 700 ? "tree" : "map"), c: leaves > 45 ? tree.kids.slice(1).map(c=>c.id) : []};
+  }
+  return VIEW.mm;
+}
+function wrap(t, n){
+  const w = String(t).split(/\s+/), lines = [""];
+  w.forEach(x=>{ const L = lines[lines.length-1]; if((L + " " + x).trim().length > n && L){ if(lines.length === 2){ lines[1] = short(lines[1] + " " + x, n); return; } lines.push(x); } else lines[lines.length-1] = (L + " " + x).trim(); });
+  return lines.map(l=>/…$/.test(l) ? l : short(l, n+1));
+}
+function mmTreeSVG(tree, st, collapsed){
+  const W = Math.max(300, ((document.getElementById("app")||{}).clientWidth || 390) - 34), ROW = 44, nodes = [], edges = [];
+  let row = 0;
+  const place = (n, depth, parent)=>{
+    n.depth = depth; n.x = 4 + Math.min(depth,3)*20; n.y = 6 + row*ROW; row++; nodes.push(n);
+    if(parent) edges.push([parent, n]);
+    if(n.kids && !collapsed.has(n.id)) n.kids.forEach(k=>place(k, depth+1, n));
+  };
+  place(tree, 0, null);
+  const H = row*ROW + 12;
+  let s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="-apple-system,Segoe UI,Roboto,sans-serif">';
+  edges.forEach(([a,b])=>{ s += '<path d="M' + (a.x+10) + ' ' + (a.y+36) + ' V' + (b.y+18) + ' H' + b.x + '" fill="none" stroke="' + b.col + '" stroke-opacity=".55" stroke-width="' + (b.depth === 1 ? 2.4 : 1.5) + '"/>'; });
+  nodes.forEach(n=>{
+    const wdt = W - n.x - 4, hasKids = n.kids && n.kids.length, chars = Math.floor((wdt - (hasKids ? 40 : 20)) / 6.3);
+    const lines = wrap(n.label, chars);
+    const fill = n.depth === 0 ? "#c9b6ff" : n.depth === 1 ? n.col : n.kind === "sub" ? "#262d28" : n.kind === "more" ? "#1f2521" : "#232a25";
+    const txt = n.depth <= 1 ? "#13261a" : "#eef3ee", stroke = n.depth >= 2 ? n.col : "none";
+    s += '<g class="rv-mm-n" data-id="' + n.id + '"><rect x="' + n.x + '" y="' + n.y + '" width="' + wdt + '" height="36" rx="11" fill="' + fill + '" stroke="' + stroke + '" stroke-opacity=".7" stroke-width="' + (n.kind === "sub" ? 1.6 : 1) + '"' + (n.kind === "more" ? ' stroke-dasharray="4 3"' : '') + '/>';
+    lines.forEach((l,i)=>{ s += '<text x="' + (n.x + 11) + '" y="' + (n.y + (lines.length === 1 ? 22.5 : 15 + i*13)) + '" font-size="' + (n.depth <= 1 ? 12 : 11.5) + '" font-weight="' + (n.depth <= 1 || n.kind === "sub" ? 700 : 500) + '" fill="' + txt + '">' + esc(l) + '</text>'; });
+    if(hasKids){ const cx = n.x + wdt - 16, col = n.depth <= 1 ? "#13261a" : n.col; s += '<text x="' + cx + '" y="' + (n.y + 23) + '" text-anchor="middle" font-size="15" font-weight="800" fill="' + col + '">' + (collapsed.has(n.id) ? "+" : "−") + '</text>'; }
+    else if(n.kind !== "more"){ s += '<text x="' + (n.x + wdt - 14) + '" y="' + (n.y + 22) + '" text-anchor="middle" font-size="12" fill="' + n.col + '">›</text>'; }
+    s += '</g>';
+    MM[n.id] = n;
+  });
+  return s + '</svg>';
+}
+function mmSVG(d){
+  const tree = mmTree(d), st = mmState(d, tree), collapsed = new Set(st.c);
+  if(st.v === "tree") return mmTreeSVG(tree, st, collapsed);
+  const COLW = [170, 210, 210, 230], ROW = 46, nodes = [], edges = [];
+  let row = 0;
+  const place = (n, depth)=>{
+    n.depth = depth; n.x = COLW.slice(0,depth).reduce((a,b)=>a+b, 12);
+    const kids = (n.kids && !collapsed.has(n.id)) ? n.kids : [];
+    if(kids.length){ kids.forEach(k=>{ place(k, depth+1); edges.push([n,k]); }); n.y = (kids[0].y + kids[kids.length-1].y)/2; }
+    else { n.y = 20 + row*ROW; row++; }
+    nodes.push(n);
+  };
+  place(tree, 0);
+  const W = (nodes.reduce((m,n)=>Math.max(m, n.depth), 0)+1) * 215 + 40, H = row*ROW + 30;
+  const width = n => n.depth === 0 ? 150 : n.depth === 1 ? 185 : 195;
+  let s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + Math.round(W*st.z) + '" height="' + Math.round(H*st.z) + '" viewBox="0 0 ' + W + ' ' + H + '" font-family="-apple-system,Segoe UI,Roboto,sans-serif">';
+  edges.forEach(([a,b])=>{ const x1 = a.x + width(a), y1 = a.y + 18, x2 = b.x, y2 = b.y + 18, mx = (x1+x2)/2; s += '<path d="M' + x1 + ' ' + y1 + ' C' + mx + ' ' + y1 + ',' + mx + ' ' + y2 + ',' + x2 + ' ' + y2 + '" fill="none" stroke="' + b.col + '" stroke-opacity=".55" stroke-width="' + (b.depth === 1 ? 2.6 : 1.6) + '"/>'; });
+  nodes.forEach(n=>{
+    const wdt = width(n), lines = wrap(n.label, n.depth <= 1 ? 22 : 25), hgt = 36;
+    const fill = n.depth === 0 ? "#c9b6ff" : n.depth === 1 ? n.col : n.kind === "sub" ? "#262d28" : n.kind === "more" ? "#1f2521" : "#232a25";
+    const txt = n.depth <= 1 ? "#13261a" : "#eef3ee", stroke = n.depth >= 2 ? n.col : "none";
+    const hasKids = n.kids && n.kids.length, isC = collapsed.has(n.id);
+    s += '<g class="rv-mm-n" data-id="' + n.id + '"><rect x="' + n.x + '" y="' + n.y + '" width="' + wdt + '" height="' + hgt + '" rx="11" fill="' + fill + '" stroke="' + stroke + '" stroke-opacity=".7" stroke-width="' + (n.kind === "sub" ? 1.6 : 1) + '"' + (n.kind === "more" ? ' stroke-dasharray="4 3"' : '') + '/>';
+    lines.forEach((l,i)=>{ s += '<text x="' + (n.x + 10) + '" y="' + (n.y + (lines.length === 1 ? 22.5 : 15 + i*13)) + '" font-size="' + (n.depth <= 1 ? 11.5 : 11) + '" font-weight="' + (n.depth <= 1 || n.kind === "sub" ? 700 : 500) + '" fill="' + txt + '">' + esc(l) + '</text>'; });
+    if(hasKids) s += '<circle cx="' + (n.x + wdt) + '" cy="' + (n.y + 18) + '" r="8" fill="#121613" stroke="' + (n.depth === 0 ? "#c9b6ff" : n.col) + '"/><text x="' + (n.x + wdt) + '" y="' + (n.y + 22) + '" text-anchor="middle" font-size="12" font-weight="800" fill="' + (n.depth === 0 ? "#c9b6ff" : n.col) + '">' + (isC ? "+" : "−") + '</text>';
+    s += '</g>';
+    MM[n.id] = n;
+  });
+  return s + '</svg>';
+}
+tabPlan = function(d){
+  if(!chaptersOf(d).length) return '<div class="empty">Importez un cours pour générer la carte mentale.</div>';
+  const st = VIEW.mm && VIEW.mm.deck === d.id ? VIEW.mm : null;
+  const svg = mmSVG(d), S2 = VIEW.mm;
+  return '<div class="rv-ctrl"><button id="mm-q" class="' + (S2.q ? "on" : "") + '">🧠 Mode révision</button><button id="mm-v">' + (S2.v === "tree" ? "🗺️ Vue carte" : "🌳 Vue arbre") + '</button><button id="mm-open">Tout déplier</button><button id="mm-close">Tout replier</button>' + (S2.v === "map" ? '<button id="mm-zo">−</button><button id="mm-zi">+</button>' : '') + '</div>'
+    + '<div class="rv-mmwrap" id="mmw">' + svg + '</div>'
+    + '<p class="muted" style="font-size:12px;text-align:center;margin-top:8px">Touche un chapitre pour l\'ouvrir ou le fermer, et une notion pour voir son contenu.' + (S2.q ? " Mode révision : essaie de retrouver la réponse avant de la révéler." : "") + '</p>';
+};
+function notionModal(d, n){
+  const body = n.kind === "list" ? '<ol style="margin:6px 0 0;padding-left:20px;line-height:1.6">' + n.items.map(i=>'<li>' + hi(i) + '</li>').join("") + '</ol>' + (n.mn ? '<span class="rv-mn">🧠 Initiales : ' + esc(n.mn) + '</span>' : '')
+    : '<p style="line-height:1.6;margin:6px 0 0">' + (n.kind === "def" ? boldTerm(n.body, n.label) : hi(n.body)) + '</p>';
+  const ci = +String(n.id).match(/^c(\d+)/)[1];
+  const kinds = {def:"📖 Définition", list:"📋 Liste à connaître", key:"⭐ Point clé", num:"🔢 Chiffre clé", trap:"⚠️ Piège"};
+  const hidden = VIEW.mm && VIEW.mm.q;
+  modal('<div class="muted" style="font-size:12px">' + (kinds[n.kind]||"") + '</div><h3>' + esc(n.label) + '</h3>'
+    + (hidden ? '<div id="mm-hid" class="muted" style="margin:10px 0">Qu\'est-ce que tu retiens de cette notion ? Réponds dans ta tête, puis révèle.</div><button class="btn" id="mm-rev">Révéler</button><div id="mm-body" class="hidden">' + body + '</div>' : body)
+    + '<div class="row" style="margin-top:14px"><button class="btn sec" id="mm-go">📖 Voir dans le cours</button><button class="btn" id="mm-ok">OK</button></div>');
+  if($("#mm-rev")) $("#mm-rev").onclick = ()=>{ $("#mm-body").classList.remove("hidden"); $("#mm-rev").remove(); $("#mm-hid").remove(); };
+  $("#mm-ok").onclick = closeModal;
+  $("#mm-go").onclick = ()=>{ closeModal(); VIEW = {name:"deck", id:d.id, tab:"cours"}; render(); setTimeout(()=>{ const el = $("#ch-" + ci); if(el) el.scrollIntoView({behavior:"smooth", block:"start"}); }, 120); };
+}
+function bindMM(d){
+  const st = VIEW.mm, rer = ()=>{ const w = $("#mmw"), sx = w ? w.scrollLeft : 0, sy = w ? w.scrollTop : 0, ys = window.scrollY; $("#tabbody").innerHTML = tabPlan(d); bindMM(d); const w2 = $("#mmw"); if(w2){ w2.scrollLeft = sx; w2.scrollTop = sy; } window.scrollTo(0, ys); };
+  $("#mm-q").onclick = ()=>{ st.q = !st.q; rer(); };
+  $("#mm-open").onclick = ()=>{ st.c = []; rer(); };
+  $("#mm-close").onclick = ()=>{ st.c = mmTree(d).kids.map(c=>c.id); rer(); };
+  $("#mm-v").onclick = ()=>{ st.v = st.v === "tree" ? "map" : "tree"; st.first = true; rer(); };
+  if($("#mm-zo")) $("#mm-zo").onclick = ()=>{ st.z = Math.max(0.5, +(st.z-0.15).toFixed(2)); rer(); };
+  if($("#mm-zi")) $("#mm-zi").onclick = ()=>{ st.z = Math.min(1.6, +(st.z+0.15).toFixed(2)); rer(); };
+  const w = $("#mmw");
+  if(w && st.v === "map" && st.first !== false && MM.r){ w.scrollTop = Math.max(0, MM.r.y*st.z - 140); st.first = false; }
+  document.querySelectorAll(".rv-mm-n").forEach(g=>g.onclick = ()=>{
+    const n = MM[g.dataset.id]; if(!n) return;
+    if(n.kind === "more"){ VIEW = {name:"deck", id:d.id, tab:"fiche"}; render(); setTimeout(()=>{ const el = $("#fch-" + n.ci); if(el) el.scrollIntoView({block:"start"}); }, 120); return; }
+    if(n.kids && n.kids.length && n.kind !== "root"){ const i = st.c.indexOf(n.id); if(i >= 0) st.c.splice(i,1); else st.c.push(n.id); rer(); return; }
+    if(n.kind === "root") return;
+    notionModal(d, n);
+  });
+}
+
+const _bindDeck = bindDeck;
+bindDeck = function(d, tab){
+  _bindDeck(d, tab);
+  if(tab === "plan") bindMM(d);
+  if(tab === "fiche") document.querySelectorAll("[data-fch]").forEach(a=>a.onclick = e=>{ e.preventDefault(); const el = $("#fch-" + a.dataset.fch); if(el) el.scrollIntoView({behavior:"smooth", block:"start"}); });
+  if(tab === "cours"){
+    const btn = $("#tts-course");
+    if(btn) btn.onclick = ()=>{
+      const full = chaptersOf(d).map(c=>c.title + ". " + c.subs.map(s=>(s.title ? s.title + ". " : "") + (s.paras||[]).map(p=>p.k === "ul" ? p.items.join(". ") : p.x).join(" ")).join(" ")).join(" ");
+      speak(full); btn.textContent = "🔊 Lecture en cours… (toucher pour arrêter)"; btn.onclick = ()=>{ stopSpeak(); render(); };
+    };
+  }
 };
 })();
 
