@@ -84,6 +84,19 @@
   .hero{border-radius:24px;padding:20px;background:linear-gradient(135deg,#2fc98a,#1b9e68);border:none;box-shadow:0 12px 28px rgba(31,168,112,.35);color:#fff}
   .hero .big{font-size:34px;font-weight:800;line-height:1.1;letter-spacing:-.5px}
   .streak{display:flex;align-items:center;gap:8px;font-weight:700;color:#ffe9a8}
+  .hsub{font-size:12px;color:rgba(255,255,255,.92);margin-top:2px}
+  .pbar{height:8px;border-radius:99px;background:rgba(255,255,255,.28);margin-top:12px;overflow:hidden}
+  .pbar .pfill{height:100%;border-radius:99px;background:#fff;transition:width .4s}
+  .pbar.sm{height:5px;background:var(--card2);margin-top:7px}
+  .btn.hv{background:#fff;color:#1b9e68;font-weight:800;box-shadow:0 6px 16px rgba(0,0,0,.18)}
+  .qa-tile{flex:1;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:13px 6px 11px;text-align:center;font-size:24px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+  .qa-tile span{display:block;font-size:11px;font-weight:700;color:var(--txt);margin-top:5px;line-height:1.25}
+  .qa-tile:active{transform:scale(.96)}
+  .deck2{display:flex;align-items:center;gap:12px;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:12px 14px 12px 0;margin-top:10px;cursor:pointer;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+  .d2-band{width:5px;align-self:stretch;background:var(--dc);border-radius:99px}
+  .deck2 .name{font-weight:800;font-size:15px}
+  .deck2 .sub{font-size:12px;color:var(--muted);margin-top:1px}
+  .ai-b{font-size:10px;color:#fff;background:#7c5cff;border-radius:99px;padding:2px 8px;margin-right:6px;font-weight:700;vertical-align:1px}
   .deck{display:flex;align-items:center;gap:12px;padding:15px;border-radius:var(--r);
     background:#fff;border:none;margin-bottom:10px;cursor:pointer;box-shadow:var(--shadow-sm);transition:transform .15s}
   .deck:active{transform:scale(.98)}
@@ -503,27 +516,34 @@ function closeModal(){ const m=$("#mbg"); if(m) m.remove(); }
 
 function vHome(){
   const due = totalDue();
+  const h = new Date().getHours();
+  const hi = h<6?"Bonne nuit 🌙":h<12?"Bonjour ☀️":h<18?"Bonjour 👋":"Bonsoir 👋";
+  const date = new Date().toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
+  const tot = totalCards();
+  const done = S.decks.reduce((a,d)=>a+d.cards.filter(c=>(c.reps||0)>0&&(c.box||1)>=4).length,0);
+  const pct = tot? Math.round(done/tot*100):0;
   app.innerHTML = `
-  <header class="top"><h1>Revizo <span class="pill acc">v2</span></h1><span class="pill">${totalCards()} cartes</span></header>
+  <header class="top"><h1>${hi}</h1><span class="pill">${date}</span></header>
   <div class="pad">
     <div class="hero">
-      <div class="row" style="justify-content:space-between">
-        <div><div class="muted">Cartes à réviser aujourd'hui</div><div class="big">${due}</div></div>
+      <div class="row" style="justify-content:space-between;align-items:flex-start">
+        <div><div class="muted">À réviser aujourd'hui</div><div class="big">${due}</div>
+          <div class="hsub">${tot} carte${tot>1?"s":""} · ${pct}% maîtrisées</div></div>
         <div class="streak">🔥 <span style="font-size:26px">${S.streak.count}</span><span class="muted" style="font-weight:500">jour${S.streak.count>1?"s":""}</span></div>
       </div>
-      ${due>0 ? '<button class="btn" style="margin-top:14px" id="go-study">▶ Commencer la révision intelligente</button>'
+      <div class="pbar"><div class="pfill" style="width:${pct}%"></div></div>
+      ${due>0 ? '<button class="btn hv" style="margin-top:14px" id="go-study">▶ Commencer la révision intelligente</button>'
               : '<p class="muted" style="margin:12px 0 0">Tout est à jour ! 🎉 Importez un cours pour continuer.</p>'}
     </div>
-    <div class="row" style="margin-top:14px;gap:10px">
-      <div style="flex:1"><button class="btn sec" id="go-create">📥 Importer un cours</button></div>
-      <div style="flex:1"><button class="btn sec" id="go-quiz">🎯 Quiz express</button></div>
+    <div class="row qa" style="margin-top:14px;gap:10px">
+      <div class="qa-tile" id="go-create">📥<span>Importer<br>un cours</span></div>
+      <div class="qa-tile" id="go-quiz">🎯<span>Quiz<br>express</span></div>
+      <div class="qa-tile" id="tech-banner">🧠<span>Atelier<br>mémorisation</span></div>
     </div>
-    <div class="card" id="tech-banner" style="margin-top:12px;cursor:pointer">
-      <b>🧠 Atelier mémorisation</b>
-      <div class="muted" style="margin-top:3px">Palais mental, feuille blanche, système majeur, méthode des liens… 13 techniques de neurosciences.</div>
+    <div class="row" style="margin-top:16px;margin-bottom:0;justify-content:space-between;align-items:baseline">
+      <h2 style="margin:0">Mes paquets</h2><span class="muted" style="font-size:12px">${S.decks.length} paquet${S.decks.length>1?"s":""}</span>
     </div>
-    <h2>Mes paquets</h2>
-    <div id="decks">${S.decks.length? S.decks.map(deckRow).join("") : '<div class="empty">Aucun paquet.<br>Onglet « Créer » → importez un PDF, une photo ou collez vos notes ✍️</div>'}</div>
+    <div id="decks">${S.decks.length? S.decks.map(deckRow).join("") : '<div class="empty">Aucun paquet.<br>Touchez « Importer un cours » : PDF, photo ou notes collées ✍️</div>'}</div>
   </div>`;
   if($("#go-study")) $("#go-study").onclick = startStudyAll;
   if($("#go-quiz")) $("#go-quiz").onclick = quizExpress;
@@ -537,9 +557,15 @@ function vHome(){
 }
 function deckRow(d){
   const due = deckDue(d);
-  return '<div class="deck" data-deck="'+d.id+'"><span class="dot" style="background:'+d.color+'"></span>' +
-    '<div class="grow"><div class="name">'+esc(d.name)+'</div><div class="sub">'+d.cards.length+' carte'+(d.cards.length>1?"s":"")+(d.outline?" · cours structuré":"")+'</div></div>' +
-    '<span class="due-badge '+(due?"":"zero")+'">'+due+'</span></div>';
+  const tot = d.cards.length;
+  const done = d.cards.filter(c=>(c.reps||0)>0&&(c.box||1)>=4).length;
+  const pct = tot? Math.round(done/tot*100):0;
+  return '<div class="deck2" data-deck="'+d.id+'" style="--dc:'+d.color+'">'
+    + '<div class="d2-band"></div>'
+    + '<div class="grow"><div class="name">'+esc(d.name)+'</div>'
+    + '<div class="sub">'+tot+' carte'+(tot>1?"s":"")+(d.outline?" · cours structuré":"")+' · '+pct+'% maîtrisées</div>'
+    + '<div class="pbar sm"><div class="pfill" style="width:'+pct+'%;background:'+d.color+'"></div></div></div>'
+    + '<span class="due-badge '+(due?"":"zero")+'">'+due+'</span></div>';
 }
 function quizExpress(){
   const now=Date.now();
@@ -1088,7 +1114,7 @@ function tabFiche(d){
   const traps = d.cards.filter(c=>c.type==="trap").slice(0,4);
   let h = '<div class="fiche" style="--fcol:'+col+'">'
     + '<div class="fiche-head"><div><div class="fiche-t">'+esc(d.name)+'</div>'
-    + '<div class="muted" style="font-size:11.5px">Fiche de r\u00e9vision \u00b7 '+d.outline.length+' chapitre(s) \u00b7 '+d.cards.length+' fiches</div></div>'
+    + '<div class="muted" style="font-size:11.5px">Fiche de r\u00e9vision \u00b7 '+d.outline.length+' chapitre(s) \u00b7 '+d.cards.length+' fiches'+(d.cards.some(c=>c.by==="ai")?' · <span style="color:var(--acc);font-weight:700">🤖 enrichie par IA</span>':'')+'</div></div>'
     + '<button class="fcol-btn" id="fcol" title="Changer la couleur de la mati\u00e8re" style="background:'+col+'"></button></div>'
     + '<div class="fiche-plan"><b>\ud83d\uddfa\ufe0f Plan</b>'
     + d.outline.map((ch,i)=>'<div class="fp-i"><span class="fp-n">'+(i+1)+'</span>'+esc(ch.title)+'</div>').join("")
@@ -1118,7 +1144,7 @@ function tabCards(d){
   ${d.cards.length? d.cards.map(c=>`
     <div class="carditem">
       <div class="grow">
-        <div style="font-size:14px"><span class="type-b">${TYPEICO[c.type]||""} ${typeLabel(c.type)}</span>${esc(c.q)}</div>
+        <div style="font-size:14px"><span class="type-b">${TYPEICO[c.type]||""} ${typeLabel(c.type)}</span>${c.by==="ai"?'<span class="ai-b">🤖 IA</span>':""}${esc(c.q)}</div>
         <div class="muted" style="margin-top:3px">${esc(c.a).slice(0,140)}${c.a.length>140?"…":""}</div>
         <div class="muted" style="margin-top:5px;font-size:11px">facilité ${(c.ease||2.5).toFixed(2)} · ${c.due<=Date.now()?"à réviser":"prochaine : "+new Date(c.due).toLocaleDateString("fr-FR")}</div>
       </div>
@@ -1578,7 +1604,7 @@ function vExtract(){
       const cs = by(t);
       if(!cs.length) return;
       syn += '<div class="tech-sec">'+label+' ('+cs.length+')</div>';
-      cs.slice(0,8).forEach(c=> syn += '<div class="carditem" style="padding:9px 11px"><div class="grow" style="font-size:12.5px"><b>'+cut(c.q,60)+'</b><div class="muted" style="margin-top:2px">'+cut(c.a,90)+'</div></div></div>');
+      cs.slice(0,8).forEach(c=> syn += '<div class="carditem" style="padding:9px 11px"><div class="grow" style="font-size:12.5px"><b>'+(c.by==="ai"?'<span class="ai-b">🤖 IA</span>':'')+cut(c.q,60)+'</b><div class="muted" style="margin-top:2px">'+cut(c.a,90)+'</div></div></div>');
       if(cs.length>8) syn += '<div class="muted" style="font-size:11px">… +'+(cs.length-8)+' autres</div>';
     });
     syn += '<button class="btn" style="margin-top:14px" id="x-int">✅ Intégrer ces '+all.length+' cartes au paquet</button>'
@@ -2544,7 +2570,7 @@ function supported(x, C, ratio){
 }
 const srcOk = (src, C)=> !src || flat(src).length < 12 || C.flat.includes(flat(src));
 const AIP = (title, t)=>`Tu es un professeur expert qui prépare des fiches de révision À PARTIR D'UN COURS FOURNI.
-RÈGLE ABSOLUE : utilise UNIQUEMENT le texte ci-dessous. N'ajoute aucune connaissance extérieure, aucun exemple, aucun chiffre absent du texte. Tu peux condenser et reformuler sans changer le sens, en gardant les termes techniques exacts, les chiffres, unités et dates.
+RÈGLE ABSOLUE : utilise UNIQUEMENT le texte ci-dessous. N'ajoute aucune connaissance extérieure, aucun exemple, aucun chiffre absent du texte. Tu peux condenser sans jamais changer le sens, en gardant les termes techniques exacts, les chiffres, unités et dates. POUR LES DÉFINITIONS : reprends la phrase du cours AU PLUS PRÈS du texte original (verbatim), raccourcie seulement si nécessaire — jamais de reformulation libre.
 Sois EXHAUSTIF : chaque définition, chaque énumération, chaque chiffre ou date, chaque mise en garde du texte doit apparaître.
 Chapitre : « ${title} »
 Réponds en JSON strict :
@@ -2628,7 +2654,7 @@ async function aiAnalyze(text, title, onProg){
   const byCh = {};
   aiCards.forEach(c=>{ (byCh[c._ch] = byCh[c._ch] || []).push(c); });
   const seen = new Set(), cards = [];
-  const push = c=>{ const k = norm(c.q); if(seen.has(k)) return; seen.add(k); cards.push({id:uid(), q:c.q, a:c.a, type:c.type, lvl:c.lvl||"", sec:c.sec, src:c.src||"", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]}); };
+  const push = c=>{ const k = norm(c.q); if(seen.has(k)) return; seen.add(k); cards.push({id:uid(), q:c.q, a:c.a, type:c.type, lvl:c.lvl||"", sec:c.sec, src:c.src||"", by:"ai", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]}); };
   aiCards.forEach(push);
   base.cards.forEach(c=>{
     const ai = byCh[c.sec] || [];
@@ -2648,7 +2674,34 @@ function refreshCh(ch){
 RV.analyzeCourse = analyzeCourse; RV.aiAnalyze = aiAnalyze;
 
 /* ================= 6. BRANCHEMENT DANS L'APP ================= */
-analyzeText = (t, ti) => (window.__ai && window.__ai.text === t) ? window.__ai.res : analyzeCourse(t, ti);
+function polishCards(cards, outline){
+  const order = {}; (outline||[]).forEach((o,i)=>{ order[norm(o.title||"")] = i; });
+  const rank = c => (c.sec && order[norm(c.sec)] !== undefined) ? order[norm(c.sec)] : 999;
+  const seen = new Set(), out = [];
+  (cards||[]).forEach(c=>{
+    if(!c || !c.q || !c.a) return;
+    c.q = String(c.q).replace(/\s+/g," ").trim();
+    c.a = String(c.a).replace(/\s+/g," ").trim();
+    if(c.q.length < 6 || c.a.length < 4) return;
+    if(c.a.length > 320){
+      const parts = (c.a.match(/[^.!?]+[.!?]*/g) || [c.a]).map(x=>x.trim()).filter(x=>x.length>20);
+      c.a = parts.length>1 ? parts.slice(0,2).join(" ") : c.a.slice(0,318)+"…";
+    }
+    if(c.q.length > 140) c.q = c.q.slice(0,138)+"…";
+    const k = norm(c.q);
+    if(seen.has(k)) return;
+    seen.add(k);
+    if(!TYPES[c.type]) c.type = "def";
+    out.push(c);
+  });
+  out.sort((a,b)=>rank(a)-rank(b));
+  return out;
+}
+analyzeText = (t, ti) => {
+  const r = (window.__ai && window.__ai.text === t) ? window.__ai.res : analyzeCourse(t, ti);
+  try{ r.cards = polishCards(r.cards, r.outline); }catch(e){}
+  return r;
+};
 
 const _save = save;
 save = function(){ try{ _save(); }catch(e){ toast("⚠️ Stockage plein : supprime un paquet ou exporte une sauvegarde"); } };
@@ -2863,7 +2916,7 @@ tabFiche = function(d){
   const dates = [];
   chs.forEach(c=>c.subs.forEach(s=>s.nums.forEach(n=>{ const m = n.x.match(/\b(1[0-9]{3}|20[0-9]{2})\b/); if(m) dates.push({y:+m[1], x:n.x}); })));
   dates.sort((a,b)=>a.y-b.y);
-  let h = '<div class="rv-f"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>' + esc(d.name) + '</h2><div class="sub">Fiche de révision · ' + chs.length + ' chapitre' + (chs.length>1?"s":"") + ' · ' + nd + ' définition' + (nd>1?"s":"") + ' · ' + np + ' points à retenir</div></div>'
+  let h = '<div class="rv-f"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>' + esc(d.name) + '</h2><div class="sub">Fiche de révision · ' + chs.length + ' chapitre' + (chs.length>1?"s":"") + ' · ' + nd + ' définition' + (nd>1?"s":"") + ' · ' + np + ' points à retenir' + (d.cards && d.cards.some(c=>c.by==="ai") ? ' · <span style="color:var(--acc);font-weight:700">🤖 enrichie par IA</span>' : '') + '</div></div>'
     + '<button class="fcol-btn rv-noprint" id="fcol" title="Couleur" style="background:' + (d.color||"#9fe0b4") + '"></button></div>'
     + advice(chs)
     + '<div class="rv-box rv-plan"><b>🗺️ Plan</b>' + chs.map((c,i)=>'<a href="#" data-fch="' + i + '"><span class="rv-n" style="background:' + PAL[i%PAL.length] + '">' + (i+1) + '</span>' + esc(c.title.replace(/^\s*([IVXLC]+|[A-H]|\d+(?:\.\d+)*)\s*[.)\-–—]?\s+(?=\S)/,"")) + '</a>').join("") + '</div>';
