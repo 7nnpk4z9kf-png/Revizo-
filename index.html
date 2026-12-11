@@ -1053,13 +1053,13 @@ function vDeck(){
 function ficheKW(t){
   t = (t||"").replace(/^[-\u2022\u00b7*]+\s*/,"").replace(/\s+/g," ").trim();
   if(!t) return "";
-  const dm = t.match(/^(.{3,70}?)\s*[:\uff1a]\s*(.{4,160})$/);
+  const dm = t.match(/^(.{3,70}?)\s*[:\uff1a]\s*(.{4,400})$/);
   if(dm && dm[1].split(" ").length<=6){
     if(isBareName(dm[1])) return '<b>'+esc(dm[1])+'</b> — '+esc(dm[2]);
     return '<span class="fw-term">'+esc(dm[1])+'</span> : '+esc(dm[2]);
   }
   let w = t.split(" ");
-  if(w.length>10) w = w.slice(0,10).concat(["\u2026"]);
+  if(w.length>32) w = w.slice(0,32).concat(["\u2026"]);
   let s = esc(w.join(" "));
   s = s.replace(/\b(\d+(?:[.,]\d+)?\s?(?:%|ans?|mois|jours?|km|m|cm|mm|kg|g|mg|l|mL|\u00b0C|s)?)\b/g,'<span class="hl">$1</span>');
   s = s.replace(/\b(donc|cause|r[o\u00f4]le|perm[\u00ea\u00e8]t|essentiel|fondamental|cl[\u00e9e]s?|important|entra[\u00eeni]ne|produit)\b/gi,'<span class="hlw">$1</span>');
@@ -1096,7 +1096,7 @@ function tabFiche(d){
   if(frise) h += frise;
   d.outline.forEach((ch,i)=>{
     h += '<div class="fiche-ch"><div class="fiche-ch-t" style="background:'+col+'">'+(i+1)+'. '+esc(ch.title)+'</div><div class="fiche-body">';
-    (ch.items||[]).slice(0,10).forEach(it=>{
+    (ch.items||[]).slice(0,25).forEach(it=>{
       const f = ficheFlow(it);
       h += f ? f : '<div class="fk">'+ficheKW(it)+'</div>';
     });
@@ -1591,11 +1591,11 @@ function vExtract(){
       ? (S.decks.find(d=>d.name===deckName) || (()=>{ const nd={id:uid(),name:deckName,color:COLORS[S.decks.length%COLORS.length],cards:[],outline:[]}; S.decks.push(nd); return nd; })())
       : S.decks.find(d=>d.id===$("#x-deck").value);
     if(!deck){ deck = {id:uid(), name:"Mes notes", color:COLORS[0], cards:[], outline:[]}; S.decks.push(deck); }
-    if(!deck.outline || !deck.outline.length) deck.outline = an.outline;
+    deck.outline = (deck.outline && deck.outline.length) ? deck.outline.concat(an.outline.filter(o=>!deck.outline.some(e=>e.title===o.title))) : an.outline;
     deck.fulltext = ((deck.fulltext||"") + "\n" + text).slice(-40000);
     const existing = new Set(deck.cards.map(c=>c.q.toLowerCase()));
     const fresh = all.filter(c=>!existing.has(c.q.toLowerCase()));
-    deck.cards.push(...fresh.map(c=>({id:uid(), q:c.q, a:c.a, type:c.type||"def", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]})));
+    deck.cards.push(...fresh.map(c=>({id:uid(), q:c.q, a:c.a, type:c.type||"def", lvl:c.lvl||"", sec:c.sec||"", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]})));
     save();
     $("#x-prev").innerHTML = `
     <div class="card" style="border-color:var(--ok)">
@@ -1758,7 +1758,7 @@ function vSettings(){
     save(); toast(k?"IA activée ✅":"Clé effacée — mode local");
   };
   $("#exp").onclick = ()=>{
-    const blob = new Blob([JSON.stringify(S,null,1)],{type:"application/json"});
+    const blob = new Blob([JSON.stringify(Object.assign({},S,{ai:S.ai?{provider:S.ai.provider,key:null}:null}),null,1)],{type:"application/json"});
     const a=document.createElement("a"); a.href=URL.createObjectURL(blob);
     a.download="revizo-sauvegarde.json"; a.click();
   };
@@ -1769,7 +1769,7 @@ function vSettings(){
     r.onload = ()=>{ try{
       const data=JSON.parse(r.result);
       if(!data.decks) throw 0;
-      S=data; S.v=2; save(); toast("Sauvegarde importée ✅"); render();
+      { const keepAi=S.ai; S=data; S.v=2; S.ai=keepAi||(data.ai?{provider:data.ai.provider,key:null}:null); save(); } toast("Sauvegarde importée ✅"); render();
     }catch(err){ toast("Fichier invalide"); } };
     r.readAsText(f);
   };
@@ -1853,31 +1853,100 @@ try{
   }
 }catch(e){}
 
-/* ===== REVIZO PATCH — fiches plus précises =====
-   À coller dans index.html, juste AVANT le dernier appel `render();` (fin du <script>). */
+/* ===== REVIZO PATCH v2 — fiches précises + interface sombre type "coach" =====
+   Inséré juste avant le dernier `render();` de index.html (voir apply_patch.py). */
 (function(){
-const norm = s => (s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+const norm = s => (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/\s+/g," ").trim();
+const flat = s => norm(s).replace(/[^a-z0-9]/g,"");
 const escRx = s => s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+const fmt = s => Math.floor(s/60)+":"+String(s%60).padStart(2,"0");
+const stem = w => w.replace(/(s|x)$/,"");
 
-/* 1. Appel IA fiable : température basse + JSON forcé pour l'analyse */
+/* ---------- 1. Thème sombre (classes réelles de l'app) ---------- */
+try{ const m = document.querySelector('meta[name="theme-color"]'); if(m) m.content = "#121613"; }catch(e){}
+const css = document.createElement("style");
+css.textContent = `
+:root{--bg:#161a17;--bg2:#1f2521;--card:#1f2521;--card2:#262d28;--txt:#f1f4ef;--muted:#8d9a90;--line:#2e3631;--acc:#c9b6ff;--acc2:#9fe0b4;--ok:#9fe0b4;--bad:#f7a6c2;--shadow:none;--shadow-sm:none}
+html,body{background:#121613 !important}
+body{background:#121613 !important}
+header.top{background:linear-gradient(#121613 62%,rgba(18,22,19,0)) !important}
+header.top .back{background:var(--card2) !important;color:var(--txt) !important}
+nav.bottom{background:rgba(31,37,33,.94) !important;border-top:1px solid var(--line) !important;box-shadow:none !important}
+nav.bottom button.on{color:#c9b6ff !important}
+.deck,.stat,.src,.tabs button,.qchoices button,.tech-item,.chip,.fiche,.chat-msg.ai,.modal,.mindmap,.delbtn{background:var(--card) !important;color:var(--txt)}
+.delbtn{color:#f7a6c2 !important;border-color:#4a2a36 !important}
+.tabs button.on{background:#9fe0b4 !important;color:#10301d !important}
+button.btn{background:#f3ece4 !important;color:#161a17 !important}
+button.btn.sec{background:var(--card2) !important;color:var(--txt) !important;border:1.5px solid var(--line) !important}
+button.btn.ok{background:#9fe0b4 !important;color:#10301d !important}
+button.btn.bad{background:#f7b6d2 !important;color:#5a1030 !important}
+input:focus,textarea:focus{background:var(--card) !important}
+.toast{background:#f3ece4 !important;color:#161a17 !important}
+.modal-bg{background:rgba(0,0,0,.6) !important}
+.progress{background:var(--card2) !important;border-color:var(--line) !important}
+.fface.front{background:#f7c6e8 !important;color:#2a1030}
+.fface.back{background:#b9e8b0 !important;border:none !important;color:#1f3a28}
+.fq{color:#2a1030}.fa,.falist{color:#1f3a28 !important}.abul::before{color:#1f3a28 !important}
+.fface.front .muted{color:#7a4f78}.fface .ftag{color:#6b4a6e !important}.fface.back .ftag{color:#2f5a3e !important}
+.fcard{background:#262d28 !important}
+.chat-box{background:linear-gradient(rgba(18,22,19,0),#121613 30%) !important}
+.type-b,.pill.acc{background:#2b2640 !important;color:#c9b6ff !important}
+.qchoices button{border-color:var(--line) !important}
+.qchoices button.good{background:#1f3a2a !important;border-color:#9fe0b4 !important;color:#b9f0c8 !important}
+.qchoices button.wrong{background:#43222d !important;border-color:#f7a6c2 !important;color:#f7c6d6 !important}
+.fiche{box-shadow:none !important}
+.fiche-ch{border-color:var(--line) !important}
+.fiche-trap{background:#3a2428 !important;border-color:#7a3a4a !important;color:var(--txt)}
+.fr-y{background:#3a4440 !important}
+.hl{background:rgba(201,182,255,.18) !important;color:#d9ccff !important}
+.hlw{color:#9fe0b4 !important}
+.memo,.peg-box{background:#2b2640 !important;border-color:#473d73 !important;color:#d9ccff !important}
+.hole{background:#2b2640 !important}.hole.open{color:#d9ccff !important}
+.assoc{background:#1f3a2a !important;color:#b9f0c8 !important}
+.chip.ok{background:#1f3a2a !important;border-color:#9fe0b4 !important;color:#b9f0c8 !important}
+.chip.err{background:#43222d !important;border-color:#f7a6c2 !important}
+.mindmap rect[fill="#ffffff"]{fill:#262d28}.mindmap text[fill="#1d2a22"]{fill:#f1f4ef}.mindmap rect[stroke="#dfe9e2"]{stroke:#3a4440}.mindmap line{stroke:#3a4440}
+.hero .muted{color:rgba(255,255,255,.88) !important}
+.rv-segs{display:flex;gap:4px;padding:4px 16px 0}.rv-segs i{flex:1;height:5px;border-radius:9px;background:#2e3631}
+.rv-segs i.ok{background:#9fe0b4}.rv-segs i.ko{background:#f7a6c2}.rv-segs i.cur{background:#c9b6ff}
+.rv-qq{font-size:20px;font-weight:800;line-height:1.4;padding:10px 16px 14px}
+.rv-qq span{background:#9fe0b4;color:#10301d;border-radius:6px;padding:0 5px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.rv-tag{font-size:11px;color:var(--muted);text-align:right;padding:8px 16px 0}
+.rv-ltr{display:inline-block;width:24px;color:var(--muted);font-weight:700}
+.rv-verdict{border-radius:18px;padding:14px;margin-bottom:10px}
+.rv-verdict.ok{background:#b9e8b0;color:#10301d}.rv-verdict.ko{background:#f7c6e8;color:#4a1030}
+.rv-csec{margin:16px 0}.rv-csec-h{display:flex;justify-content:space-between;align-items:center;background:#b9e8b0;color:#10301d;border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.rv-bl{background:var(--card);border-radius:14px;padding:11px 13px;margin:8px 0;font-size:14px;line-height:1.5}
+.rv-bl-l{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:3px}
+.rv-bl.ex{border-left:3px solid #c9b6ff}.rv-bl.key{border-left:3px solid #f7c6e8}.rv-bl.def{border-left:3px solid #9fe0b4}.rv-bl.trap{border-left:3px solid #ffb4a2}
+.rv-bl table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:6px}
+.rv-bl td,.rv-bl th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left}
+.rv-txt{font-size:14px;line-height:1.55;color:#cfd8d0;margin:8px 2px}
+.rv-tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rv-tile{background:var(--card);border-radius:20px;padding:14px;cursor:pointer;font-size:14px}
+.rv-tile:active{transform:scale(.97)}
+.rv-tile .ico{font-size:24px;margin-bottom:8px;height:30px;display:flex;align-items:center}
+.rv-lab{font-size:11px;letter-spacing:.8px;color:var(--muted);font-weight:700;margin:18px 2px 8px}
+`;
+document.head.appendChild(css);
+
+/* ---------- 2. Appel IA : température basse + JSON forcé pour l'analyse ---------- */
 aiCall = async function(prompt, json){
   if(!S.ai || !S.ai.key) return null;
   const isOA = S.ai.provider === "openai";
   const url = isOA ? "https://api.openai.com/v1/chat/completions" : "https://api.mistral.ai/v1/chat/completions";
   const body = {model: isOA ? "gpt-4o-mini" : "mistral-small-latest",
-    messages:[{role:"user", content:prompt}], temperature: json ? 0.1 : 0.6};
+    messages:[{role:"user", content:prompt}], temperature: json ? 0.1 : 0.5};
   if(json) body.response_format = {type:"json_object"};
   try{
     const r = await fetch(url, {method:"POST",
-      headers:{"Content-Type":"application/json","Authorization":"Bearer "+S.ai.key},
-      body: JSON.stringify(body)});
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+S.ai.key}, body: JSON.stringify(body)});
     if(!r.ok) throw new Error("HTTP "+r.status);
     return (await r.json()).choices[0].message.content;
   }catch(e){ return null; }
 };
 
-/* 2. Mode local : fini les questions qui contiennent la réponse.
-      « Que retenir de : <phrase> ? » devient un texte à trous (rappel actif réel). */
+/* ---------- 3. Mode local : textes à trous au lieu de questions qui contiennent la réponse ---------- */
 function bestKW(s){
   const num = s.match(/\b\d[\d.,]*\s?(?:%|ans?|mois|jours?|km|cm|mm|kg|mg)?/);
   if(num) return num[0].trim();
@@ -1899,20 +1968,16 @@ function improvedLocal(text, title){
   return an;
 }
 
-/* 3. Analyse IA par sections, avec vérification anti-invention */
+/* ---------- 4. Analyse IA : cours structuré en blocs + cartes vérifiées ---------- */
 function chunkText(t, max){
-  max = max || 3500;
-  const out = []; let cur = "";
-  for(const p of t.split(/\n+/)){
-    if(cur && (cur+p).length > max){ out.push(cur); cur = ""; }
-    cur += p + "\n";
-  }
-  if(cur.trim()) out.push(cur);
-  return out;
+  max = max || 3500; const out = []; let cur = "";
+  for(const p of t.split(/\n+/)){ if(cur && (cur+p).length > max){ out.push(cur); cur = ""; } cur += p + "\n"; }
+  if(cur.trim()) out.push(cur); return out;
 }
-const PROMPT = t => `Tu es un professeur rigoureux. À partir UNIQUEMENT du texte de cours ci-dessous (n'ajoute AUCUNE information extérieure), réponds en JSON :
-{"chapters":[{"title":"","points":["idée essentielle, une phrase complète"]}],"cards":[{"q":"","a":"","type":"def|fact|key|arg|hyp|cmp|trap","src":"extrait EXACT copié du texte (max 120 caractères) qui justifie la réponse"}]}
-Règles : une seule idée par carte ; la question ne doit JAMAIS contenir la réponse ; réponse de 2 phrases maximum ; conserve exactement les chiffres, dates, formules et noms propres ; ignore le bavardage et les répétitions ; 3 à 8 points par chapitre ; type "trap" uniquement si le texte signale une confusion ou une erreur fréquente.
+const PROMPT = t => `Tu es un professeur rigoureux. À partir UNIQUEMENT du texte de cours ci-dessous (aucune information extérieure), réponds en JSON :
+{"chapters":[{"title":"","blocks":[{"k":"def|ex|key|trap|text|tab","t":"terme ou titre court","x":"contenu","rows":[["en-tête 1","en-tête 2"],["a","b"]]}]}],"cards":[{"q":"","a":"","type":"def|fact|key|arg|hyp|cmp|trap","d":"facile|moyen|difficile","ch":"titre exact du chapitre concerné","src":"extrait EXACT copié du texte (max 120 caractères)"}]}
+Blocs : "def" = définition d'un terme ; "ex" = exemple concret présent dans le texte ; "key" = point clé à retenir ; "trap" = erreur fréquente signalée dans le texte ; "text" = explication ; "tab" = tableau (rows, 1re ligne = en-têtes) uniquement si le texte compare des éléments.
+Règles : une seule idée par carte ; la question ne contient JAMAIS la réponse ; réponse de 2 phrases maximum ; conserve exactement chiffres, dates, formules et noms propres ; ignore le bavardage et les répétitions ; 3 à 8 blocs par chapitre.
 TEXTE :
 """
 ${t}
@@ -1924,58 +1989,250 @@ async function aiAnalyze(text, title, onProg){
     if(onProg) onProg(i+1, chunks.length);
     const out = await aiCall(PROMPT(chunks[i]), true);
     if(!out) throw new Error("IA indisponible (clé ou connexion)");
-    let j;
-    try{ j = JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,"")); }catch(e){ continue; }
-    const hay = norm(chunks[i]);
-    (j.chapters||[]).forEach(ch=> outline.push({title: ch.title || title || "Chapitre", items:(ch.points||[]).map(p=>"• "+p)}));
+    let j; try{ j = JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,"")); }catch(e){ continue; }
+    (j.chapters||[]).forEach(ch=>{
+      const ttl = ch.title || title || "Chapitre";
+      let o = outline.find(x=>x.title===ttl);
+      if(!o){ o = {title:ttl, items:[], blocks:[]}; outline.push(o); }
+      (ch.blocks||[]).forEach(b=>{
+        if(!b || !(b.x || (b.rows && b.rows.length))) return;
+        o.blocks.push(b);
+        const txt = b.k==="tab" ? (b.t||"Tableau")+" : "+(b.rows||[]).slice(1).map(r=>r.join(" – ")).join(" ; ")
+          : (b.k==="def" && b.t) ? b.t+" : "+b.x : (b.x || b.t || "");
+        o.items.push("• " + txt);
+      });
+    });
+    const hay = flat(chunks[i]);
     (j.cards||[]).forEach(c=>{
-      if(!c.q || !c.a) return;
+      if(!c || !c.q || !c.a) return;
       const k = norm(c.q);
-      const grounded = c.src && norm(c.src).length >= 12 && hay.includes(norm(c.src));
-      const leak = norm(c.a).length > 3 && k.includes(norm(c.a));
+      const grounded = c.src && flat(c.src).length >= 12 && hay.includes(flat(c.src));
+      const na = norm(c.a);
+      const leak = na.length >= 1 && new RegExp("(^|[^a-z0-9])"+escRx(na)+"($|[^a-z0-9])").test(k);
       if(!grounded || leak || seen.has(k)){ dropped++; return; }
       seen.add(k);
-      cards.push({id:uid(), q:c.q.trim(), a:c.a.trim(), type:TYPES[c.type]?c.type:"def",
+      cards.push({id:uid(), q:String(c.q).trim(), a:String(c.a).trim(), type:TYPES[c.type]?c.type:"def", lvl:c.d||"", sec:c.ch||"",
         box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
     });
   }
   return {outline: outline.filter(o=>o.items.length), cards, dropped};
 }
-
 analyzeText = (t, ti) => (window.__ai && window.__ai.text === t) ? window.__ai.res : improvedLocal(t, ti);
 
 const _vExtract = vExtract;
 vExtract = function(){
   _vExtract();
-  if(!(S.ai && S.ai.key)) return;
+  if(!(S.ai && S.ai.key) || !$("#x-go")) return;
   const b = document.createElement("button");
-  b.className = "btn"; b.style.marginTop = "14px";
-  b.textContent = "✨ Analyse IA précise (recommandé)";
+  b.className = "btn"; b.style.marginTop = "14px"; b.textContent = "✨ Analyse IA précise (recommandé)";
   $("#x-go").before(b);
   b.onclick = async ()=>{
-    const text = $("#x-text").value;
-    b.disabled = true;
+    const text = $("#x-text").value; b.disabled = true;
     try{
       const res = await aiAnalyze(text, $("#x-new").value.trim(), (i,n)=>{ b.textContent = "✨ Analyse "+i+"/"+n+"…"; });
+      if(!res.cards.length){ b.disabled = false; b.textContent = "✨ Analyse IA précise (recommandé)"; return toast("Aucune carte vérifiable : réessaie ou utilise l'analyse locale"); }
       window.__ai = {text, res};
       toast("✅ "+res.cards.length+" cartes vérifiées · "+res.dropped+" rejetées");
-      $("#x-go").click();
-      b.remove();
+      $("#x-go").click(); b.remove();
     }catch(e){ b.disabled = false; b.textContent = "✨ Analyse IA précise (recommandé)"; toast(e.message); }
   };
 };
 
-/* 4. QCM : fausses réponses plausibles (même type, vocabulaire proche) */
+/* ---------- 5. Onglet Cours : Définition / Exemple / Point clé / Tableau ---------- */
+const BL = {def:["📖","Définition"], ex:["💡","Exemple"], key:["⭐","Point clé"], trap:["⚠️","Piège"]};
+function itemToBlock(it){
+  it = String(it||"").replace(/^[•\-]\s*/,"").trim();
+  let m = it.match(/^(d[ée]finitions?|d[ée]f\.)\s*[:：]\s*(.+)$/i); if(m) return {k:"def", x:m[2]};
+  m = it.match(/^exemples?\s*[:：]\s*(.+)$/i); if(m) return {k:"ex", x:m[1]};
+  m = it.match(/^(points? cl[eé]s?|phrases? cl[eé]s?|[àa] retenir|l'essentiel)\s*[:：]\s*(.+)$/i); if(m) return {k:"key", x:m[2]};
+  m = it.match(/^(attention|pi[eè]ges?)\s*[:：]\s*(.+)$/i); if(m) return {k:"trap", x:m[2]};
+  m = it.match(/^(.{2,70}?)\s+[—:]\s+(.{4,})$/); if(m) return {k:"def", t:m[1], x:m[2]};
+  return {k:"text", x:it};
+}
+function blockHtml(b){
+  if(b.k === "tab" && Array.isArray(b.rows) && b.rows.length){
+    const r = b.rows;
+    return '<div class="rv-bl"><div class="rv-bl-l">📊 '+esc(b.t||"Tableau")+'</div><table><tr>'+r[0].map(h=>'<th>'+esc(h)+'</th>').join("")+'</tr>'
+      + r.slice(1).map(row=>'<tr>'+row.map(c=>'<td>'+esc(c)+'</td>').join("")+'</tr>').join("")+'</table></div>';
+  }
+  const m = BL[b.k];
+  if(!m) return '<p class="rv-txt">'+esc(b.x||"")+'</p>';
+  return '<div class="rv-bl '+b.k+'"><div class="rv-bl-l">'+m[0]+' '+m[1]+'</div>'+(b.t?'<b>'+esc(b.t)+'</b> — ':'')+'<span>'+esc(b.x||"")+'</span></div>';
+}
+function secMastery(d, ch){
+  const cs = d.cards.filter(c=>c.sec && c.sec === ch.title);
+  return cs.length ? Math.round(cs.filter(c=>(c.interval||0) >= 7).length / cs.length * 100) : null;
+}
+tabCours = function(d){
+  if(!d.outline || !d.outline.length) return '<div class="empty">Aucun cours structuré pour ce paquet.</div>';
+  return '<button class="btn sec" id="tts-course">🔊 Écouter le cours (synthèse vocale)</button><div style="height:6px"></div>'
+    + d.outline.map((ch,i)=>{
+      const blocks = ch.blocks || (ch.items||[]).map(itemToBlock);
+      const m = secMastery(d, ch);
+      return '<div class="rv-csec" id="ch-'+i+'"><div class="rv-csec-h"><b>'+(i+1)+'. '+esc(ch.title)+'</b>'+(m===null?'':'<span class="pill">'+m+'%</span>')+'</div>'
+        + blocks.map(blockHtml).join("") + (ch.mnemo?'<div class="memo">🧠 '+esc(ch.mnemo)+'</div>':'')+'</div>';
+    }).join("");
+};
+
+/* ---------- 6. Page « cours » : niveau de maîtrise + accès rapide ---------- */
+const mascot = s => '<svg width="'+s+'" height="'+s+'" viewBox="0 0 48 48"><defs><linearGradient id="rvmg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d9c9ff"/><stop offset="1" stop-color="#9a7cff"/></linearGradient></defs><path d="M9 27c0-9 6-17 16-17s14 7 14 16-6 15-15 15H12c-2 0-3-1-3-3z" fill="url(#rvmg)"/><circle cx="20" cy="26" r="3" fill="#2b1d5e"/><circle cx="30" cy="26" r="3" fill="#2b1d5e"/></svg>';
+const LV = [["Débutant",0],["Apprenti",20],["Initié",40],["Expert",65],["Maître",85]];
+const _vHome = vHome;
+vHome = function(){
+  _vHome();
+  document.querySelectorAll("[data-deck]").forEach(el=>{ el.onclick = ()=>{ VIEW = {name:"deck", id:el.dataset.deck, tab:"hub"}; render(); }; });
+};
+const _vDeck = vDeck;
+vDeck = function(){
+  const d = S.decks.find(x=>x.id===VIEW.id);
+  if(!d || VIEW.tab !== "hub"){
+    _vDeck();
+    const b = $("#bk"); if(d && b) b.onclick = ()=>{ VIEW = {name:"deck", id:d.id, tab:"hub"}; render(); };
+    return;
+  }
+  const n = d.cards.length, mast = d.cards.filter(c=>(c.interval||0) >= 7).length, due = deckDue(d);
+  const pct = n ? Math.round(mast/n*100) : 0;
+  const li = LV.filter(l=>pct >= l[1]).length, C = 2*Math.PI*34;
+  const T = (id,ico,t,sub)=>'<div class="rv-tile" data-go="'+id+'"><div class="ico">'+ico+'</div><b>'+t+'</b><div class="muted">'+sub+'</div></div>';
+  app.innerHTML = '<header class="top"><button class="back" id="bk">‹</button><h1>'+esc(d.name)+'</h1></header><div class="pad">'
+    + '<div class="card row" style="gap:16px"><svg width="92" height="92" viewBox="0 0 92 92"><circle cx="46" cy="46" r="34" fill="none" stroke="#2e3631" stroke-width="9"/><circle cx="46" cy="46" r="34" fill="none" stroke="#9fe0b4" stroke-width="9" stroke-linecap="round" stroke-dasharray="'+(C*pct/100)+' '+C+'" transform="rotate(-90 46 46)"/><text x="46" y="52" text-anchor="middle" fill="#f1f4ef" font-size="17" font-weight="800">'+pct+'%</text></svg>'
+    + '<div class="grow"><div class="muted">NIVEAU '+li+'</div><div style="font-size:20px;font-weight:800">'+LV[li-1][0]+'</div><div class="muted" style="margin-top:6px">✅ '+mast+'/'+n+' maîtrisées · ⚡ '+due+' à réviser</div></div></div>'
+    + '<div class="rv-lab">APPRENDRE</div><div class="rv-tiles">'
+    + T("prof",mascot(30),"Prof Revi","Pose tes questions sur tes cours")+T("cours","📖","Ton cours",(d.outline||[]).length+" sections")
+    + T("fiches","📄","Tes fiches",n+" cartes")+T("cards","⚡","Flashcards",due+" à réviser")
+    + T("plan","🗺️","Mindmap","Schéma de synthèse")+T("atelier","🧠","Atelier","Techniques de mémorisation")+'</div>'
+    + '<div class="rv-lab">ME TESTER</div><div class="rv-tiles">'
+    + T("q5","⏱️","5 minutes","Révision rapide aléatoire")+T("qall","🎓","Classique","15 questions mélangées")
+    + T("qcm","✅","QCM uniquement","Choix multiples")+T("board","✍️","Au tableau","Écris de mémoire, je compare")+'</div></div>';
+  const tab = t=>{ VIEW = {name:"deck", id:d.id, tab:t}; render(); };
+  const go = {cours:()=>tab("cours"), fiches:()=>tab("fiche"), cards:()=>startStudy(d), plan:()=>tab("plan"), atelier:()=>tab("tech"),
+    prof:()=>{ VIEW = {name:"chat"}; render(); }, q5:()=>startQuiz(d,"mix",5), qall:()=>startQuiz(d,"mix",15),
+    qcm:()=>startQuiz(d,"qcm",10), board:()=>blankTech(d)};
+  document.querySelectorAll("[data-go]").forEach(e=>{ e.onclick = go[e.dataset.go]; });
+  $("#bk").onclick = ()=>{ VIEW = {name:"home"}; render(); };
+};
+
+/* ---------- 7. Quiz : segments, difficulté, « Explique-moi », score, revoir les erreurs ---------- */
 mkQCM = function(c, pool){
   const t = new Set(tokenize(c.a));
   const cand = pool.filter(x=>x.id!==c.id && x.a!==c.a).map(x=>({
-    a:x.a, s:(x.type===c.type?2:0) + tokenize(x.a).filter(w=>t.has(w)).length + Math.random()
-  })).sort((a,b)=>b.s-a.s);
-  const wrongs = [...new Set(cand.map(x=>x.a))].slice(0,3);
-  return {mode:"qcm", card:c, choices:[...wrongs, c.a].sort(()=>Math.random()-.5), answer:c.a};
+    a:x.a, s:(x.type===c.type?2:0) + tokenize(x.a).filter(w=>t.has(w)).length + Math.random()})).sort((a,b)=>b.s-a.s);
+  return {mode:"qcm", card:c, choices:[...[...new Set(cand.map(x=>x.a))].slice(0,3), c.a].sort(()=>Math.random()-.5), answer:c.a};
 };
-/* Bug d'origine : « Entrelacement » appelait mkQ, qui n'existait pas */
-window.mkQ = (c, pool)=> mkQCM(c, pool);
+window.mkQ = mkQCM; /* corrige l'appel à mkQ (inexistant) dans interTech() */
+const diff = c => c.lvl ? c.lvl.charAt(0).toUpperCase()+c.lvl.slice(1) : ((c.ease||2.5) < 2.1 ? "Difficile" : (c.ease||2.5) < 2.5 ? "Moyen" : "Facile");
+async function explainCard(c){
+  let out = null;
+  if(S.ai && S.ai.key) out = await aiCall("Explique en français, simplement et en 80 mots maximum, pourquoi cette réponse est correcte. Appuie-toi uniquement sur ces informations.\nQuestion : "+c.q+"\nRéponse : "+c.a);
+  return out || ("📘 À retenir : "+c.a+"\n\n(Ajoute une clé API dans Options pour des explications détaillées.)");
+}
+const _startQuiz = startQuiz;
+startQuiz = function(deck, qmode, n){
+  const pool = deck.cards;
+  if(pool.length < 4){ toast("Il faut au moins 4 cartes pour un quiz"); return; }
+  const order = shuffle(pool).slice(0, Math.min(n||10, pool.length));
+  const modes = qmode==="mix" ? ["qcm","vf","trou"] : null;
+  const items = order.map((c,i)=>{ const m = modes ? modes[i%3] : qmode; return m==="qcm"?mkQCM(c,pool):m==="vf"?mkVF(c,pool):mkTrou(c,pool); });
+  session = {mode:"quiz", deck, items, idx:0, ok:0, res:[], errs:[], t0:Date.now(), label:"Quiz"};
+  VIEW = {name:"quiz"}; render();
+};
+const deckView = d => (d && d.id) ? {name:"deck", id:d.id, tab:"hub"} : {name:"home"};
+function quizEnd(s){
+  session = null;
+  const n = s ? s.items.length : 0, ok = s ? s.ok : 0, sec = s && s.t0 ? Math.round((Date.now()-s.t0)/1000) : 0;
+  const errs = (s && s.errs) || [], deck = s && s.deck;
+  app.innerHTML = '<header class="top"><h1>Session terminée 🎉</h1></header><div class="pad">'
+    + '<div class="card" style="text-align:center"><div style="font-size:46px;font-weight:800">'+Math.round(ok/Math.max(1,n)*100)+'%</div><div class="muted">'+(ok >= n*0.8 ? "Bravo, tu maîtrises ce chapitre !" : "Continue : chaque erreur corrigée te fait progresser.")+'</div></div>'
+    + '<div class="stat-grid" style="margin-top:10px"><div class="stat"><div class="v">'+ok+'/'+n+'</div><div class="l">Questions réussies</div></div><div class="stat"><div class="v">'+fmt(sec)+'</div><div class="l">'+(n?(sec/n).toFixed(1):0)+' s par question</div></div></div>'
+    + (errs.length ? '<button class="btn" style="margin-top:12px" id="qre">🔁 Revoir les erreurs ('+errs.length+')</button>' : '')
+    + '<button class="btn sec" style="margin-top:8px" id="qh">Retour</button></div>';
+  if($("#qre")) $("#qre").onclick = ()=>{
+    const pool = (deck && deck.cards && deck.cards.length >= 4) ? deck.cards : S.decks.flatMap(d=>d.cards);
+    session = {mode:"quiz", deck, items:errs.map(c=>mkQCM(c, pool)), idx:0, ok:0, res:[], errs:[], t0:Date.now(), label:"Erreurs"};
+    VIEW = {name:"quiz"}; render();
+  };
+  $("#qh").onclick = ()=>{ VIEW = deckView(deck); render(); };
+}
+vQuiz = function(){
+  const s = session;
+  if(!s || s.idx >= s.items.length) return quizEnd(s);
+  s.res = s.res || []; s.errs = s.errs || []; s.t0 = s.t0 || Date.now();
+  const it = s.items[s.idx], c = it.card;
+  const isAns = x => it.mode==="vf" ? (+x.dataset.v === (it.answer?1:0)) : (it.choices[+x.dataset.i] === it.answer);
+  const q = it.mode==="vf" ? '« '+esc(c.q)+' »<br><br>'+esc(it.statement) : it.mode==="trou" ? 'Complète :<br><br>'+esc(it.text) : '<span>'+esc(c.q)+'</span>';
+  const ch = it.mode==="vf" ? '<button data-v="1">✅ Vrai</button><button data-v="0">❌ Faux</button>'
+    : it.choices.map((x,i)=>'<button data-i="'+i+'"><b class="rv-ltr">'+"ABCD"[i]+'</b>'+esc(x)+'</button>').join("");
+  app.innerHTML = '<header class="top"><button class="back" id="bk">✕</button><h1>'+(s.deck&&s.deck.name?esc(s.deck.name):(s.label||"Quiz"))+'</h1><span class="pill">'+(s.idx+1)+' / '+s.items.length+'</span></header>'
+    + '<div class="rv-segs">'+s.items.map((_,i)=>'<i class="'+(i<s.idx?(s.res[i]?"ok":"ko"):i===s.idx?"cur":"")+'"></i>').join("")+'</div>'
+    + '<div class="rv-tag">'+diff(c)+((c.hist&&c.hist.length)?"":" · Nouvelle")+'</div><div class="rv-qq">'+q+'</div>'
+    + '<div class="qchoices" id="qs">'+ch+'</div><div id="qpanel" style="padding:8px 16px 16px"><div class="muted" style="text-align:center;margin-top:12px;cursor:pointer" id="skip">Passer la question</div></div>';
+  $("#bk").onclick = ()=>{ VIEW = deckView(s.deck); session = null; render(); };
+  $("#skip").onclick = ()=>{ s.res[s.idx] = false; s.errs.push(c); s.idx++; render(); };
+  document.querySelectorAll("#qs button").forEach(b=> b.onclick = ()=>{
+    const good = isAns(b);
+    document.querySelectorAll("#qs button").forEach(x=>{ x.disabled = true; if(isAns(x)) x.classList.add("good"); else if(x===b) x.classList.add("wrong"); });
+    schedule(c, good, 0); touchLog(good); s.res[s.idx] = good;
+    if(good) s.ok++; else s.errs.push(c);
+    $("#qpanel").innerHTML = '<div class="rv-verdict '+(good?"ok":"ko")+'"><b>'+(good?"Correct":"Pas tout à fait")+'</b><div style="margin-top:3px">'+(good?"Bonne réponse.":"Réponse : "+esc(c.a))+'</div></div>'
+      + '<div class="row"><button class="btn sec" id="qex">✨ Explique-moi</button><button class="btn" id="qnx">Suivant →</button></div>';
+    $("#qex").onclick = async ()=>{
+      modal('<h3>Explique-moi</h3><p><span class="spin"></span></p>');
+      const t = await explainCard(c);
+      modal('<h3>Explique-moi</h3><p style="white-space:pre-wrap;line-height:1.5">'+esc(t)+'</p><button class="btn" id="mx">OK</button>');
+      $("#mx").onclick = closeModal;
+    };
+    $("#qnx").onclick = ()=>{ s.idx++; render(); };
+  });
+};
+
+/* ---------- 8. Prof Revi : retrouve les bons passages au lieu des 7000 derniers caractères ---------- */
+function retrieve(q){
+  const toks = [...new Set(tokenize(q).map(stem))];
+  if(!toks.length) return [];
+  const P = [];
+  S.decks.forEach(d=>{
+    d.cards.forEach(c=>P.push({t:c.q+" : "+c.a, d:d.name}));
+    (d.outline||[]).forEach(ch=>(ch.items||[]).forEach(it=>P.push({t:ch.title+" — "+it, d:d.name})));
+    let buf = "";
+    (d.fulltext||"").split(/\n+/).forEach(l=>{ buf += l+" "; if(buf.length > 450){ P.push({t:buf.trim(), d:d.name}); buf = ""; } });
+    if(buf.trim().length > 30) P.push({t:buf.trim(), d:d.name});
+  });
+  return P.map(p=>{
+    const h = new Set(tokenize(p.t).map(stem));
+    return {p, s: toks.filter(w=>h.has(w)).length / Math.sqrt(1 + p.t.length/200)};
+  }).filter(x=>x.s > 0).sort((a,b)=>b.s-a.s).slice(0,10).map(x=>x.p);
+}
+const _vChat = vChat;
+vChat = function(){
+  _vChat();
+  const h = document.querySelector("header.top h1");
+  if(h){ h.style.cssText = "display:flex;align-items:center;gap:8px"; h.innerHTML = mascot(26)+" Prof Revi"; }
+};
+sendChat = async function(){
+  const inp = $("#chat-in"), q = inp.value.trim();
+  if(!q) return;
+  inp.value = ""; S.chat.push({r:"me", t:q}); save(); render();
+  const log = $("#chatlog");
+  log.insertAdjacentHTML("beforeend", '<div class="chat-msg ai"><span class="spin"></span></div>');
+  log.scrollTop = log.scrollHeight;
+  const hits = retrieve(q);
+  let answer = null;
+  if(S.ai && S.ai.key){
+    const hist = S.chat.slice(-7,-1).map(m=>(m.r==="me"?"Élève":"Revi")+" : "+m.t).join("\n");
+    answer = await aiCall("Tu es Revi, un professeur particulier bienveillant. Extraits des cours de l'élève :\n"
+      + (hits.map(h=>"- ["+h.d+"] "+h.t).join("\n") || "(aucun extrait trouvé)")
+      + (hist ? "\n\nConversation récente :\n"+hist : "")
+      + "\n\nQuestion de l'élève : "+q
+      + "\n\nRéponds en français, clairement, en 200 mots maximum, en t'appuyant d'abord sur ces extraits : définition ou point clé, puis un exemple concret, puis le piège fréquent s'il y en a un. Si les extraits ne contiennent pas la réponse, dis-le avant de répondre avec tes connaissances générales.");
+  }
+  if(!answer){
+    answer = hits.length
+      ? "D'après ton cours :\n\n" + hits.slice(0,3).map(h=>"💡 "+h.t).join("\n\n") + "\n\n(Ajoute une clé API dans Options pour des explications détaillées.)"
+      : "Je n'ai rien trouvé sur ce thème dans tes cours. Importe le chapitre concerné ou reformule avec les mots exacts de ton cours.";
+  }
+  S.chat.push({r:"ai", t:answer}); if(S.chat.length > 60) S.chat = S.chat.slice(-60);
+  save(); render();
+};
 })();
 
 render();
