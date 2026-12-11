@@ -1853,6 +1853,131 @@ try{
   }
 }catch(e){}
 
+/* ===== REVIZO PATCH — fiches plus précises =====
+   À coller dans index.html, juste AVANT le dernier appel `render();` (fin du <script>). */
+(function(){
+const norm = s => (s||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/\s+/g," ").trim();
+const escRx = s => s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&");
+
+/* 1. Appel IA fiable : température basse + JSON forcé pour l'analyse */
+aiCall = async function(prompt, json){
+  if(!S.ai || !S.ai.key) return null;
+  const isOA = S.ai.provider === "openai";
+  const url = isOA ? "https://api.openai.com/v1/chat/completions" : "https://api.mistral.ai/v1/chat/completions";
+  const body = {model: isOA ? "gpt-4o-mini" : "mistral-small-latest",
+    messages:[{role:"user", content:prompt}], temperature: json ? 0.1 : 0.6};
+  if(json) body.response_format = {type:"json_object"};
+  try{
+    const r = await fetch(url, {method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":"Bearer "+S.ai.key},
+      body: JSON.stringify(body)});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    return (await r.json()).choices[0].message.content;
+  }catch(e){ return null; }
+};
+
+/* 2. Mode local : fini les questions qui contiennent la réponse.
+      « Que retenir de : <phrase> ? » devient un texte à trous (rappel actif réel). */
+function bestKW(s){
+  const num = s.match(/\b\d[\d.,]*\s?(?:%|ans?|mois|jours?|km|cm|mm|kg|mg)?/);
+  if(num) return num[0].trim();
+  const cap = (s.slice(1).match(/\b[A-ZÀ-Ý][\wÀ-ÿ'-]{3,}/)||[])[0];
+  return cap || pickKeyword(s);
+}
+const _local = analyzeText;
+function improvedLocal(text, title){
+  const an = _local(text, title);
+  an.cards.forEach(c=>{
+    if(c.type === "fact" && /^Que retenir de/.test(c.q)){
+      const kw = bestKW(c.a);
+      if(kw){
+        c.q = "Complète : " + c.a.replace(new RegExp(escRx(kw)), "＿＿＿");
+        c.a = kw + " — " + c.a;
+      }
+    }
+  });
+  return an;
+}
+
+/* 3. Analyse IA par sections, avec vérification anti-invention */
+function chunkText(t, max){
+  max = max || 3500;
+  const out = []; let cur = "";
+  for(const p of t.split(/\n+/)){
+    if(cur && (cur+p).length > max){ out.push(cur); cur = ""; }
+    cur += p + "\n";
+  }
+  if(cur.trim()) out.push(cur);
+  return out;
+}
+const PROMPT = t => `Tu es un professeur rigoureux. À partir UNIQUEMENT du texte de cours ci-dessous (n'ajoute AUCUNE information extérieure), réponds en JSON :
+{"chapters":[{"title":"","points":["idée essentielle, une phrase complète"]}],"cards":[{"q":"","a":"","type":"def|fact|key|arg|hyp|cmp|trap","src":"extrait EXACT copié du texte (max 120 caractères) qui justifie la réponse"}]}
+Règles : une seule idée par carte ; la question ne doit JAMAIS contenir la réponse ; réponse de 2 phrases maximum ; conserve exactement les chiffres, dates, formules et noms propres ; ignore le bavardage et les répétitions ; 3 à 8 points par chapitre ; type "trap" uniquement si le texte signale une confusion ou une erreur fréquente.
+TEXTE :
+"""
+${t}
+"""`;
+async function aiAnalyze(text, title, onProg){
+  const chunks = chunkText(text), outline = [], cards = [], seen = new Set();
+  let dropped = 0;
+  for(let i=0; i<chunks.length; i++){
+    if(onProg) onProg(i+1, chunks.length);
+    const out = await aiCall(PROMPT(chunks[i]), true);
+    if(!out) throw new Error("IA indisponible (clé ou connexion)");
+    let j;
+    try{ j = JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,"")); }catch(e){ continue; }
+    const hay = norm(chunks[i]);
+    (j.chapters||[]).forEach(ch=> outline.push({title: ch.title || title || "Chapitre", items:(ch.points||[]).map(p=>"• "+p)}));
+    (j.cards||[]).forEach(c=>{
+      if(!c.q || !c.a) return;
+      const k = norm(c.q);
+      const grounded = c.src && norm(c.src).length >= 12 && hay.includes(norm(c.src));
+      const leak = norm(c.a).length > 3 && k.includes(norm(c.a));
+      if(!grounded || leak || seen.has(k)){ dropped++; return; }
+      seen.add(k);
+      cards.push({id:uid(), q:c.q.trim(), a:c.a.trim(), type:TYPES[c.type]?c.type:"def",
+        box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
+    });
+  }
+  return {outline: outline.filter(o=>o.items.length), cards, dropped};
+}
+
+analyzeText = (t, ti) => (window.__ai && window.__ai.text === t) ? window.__ai.res : improvedLocal(t, ti);
+
+const _vExtract = vExtract;
+vExtract = function(){
+  _vExtract();
+  if(!(S.ai && S.ai.key)) return;
+  const b = document.createElement("button");
+  b.className = "btn"; b.style.marginTop = "14px";
+  b.textContent = "✨ Analyse IA précise (recommandé)";
+  $("#x-go").before(b);
+  b.onclick = async ()=>{
+    const text = $("#x-text").value;
+    b.disabled = true;
+    try{
+      const res = await aiAnalyze(text, $("#x-new").value.trim(), (i,n)=>{ b.textContent = "✨ Analyse "+i+"/"+n+"…"; });
+      window.__ai = {text, res};
+      toast("✅ "+res.cards.length+" cartes vérifiées · "+res.dropped+" rejetées");
+      $("#x-go").click();
+      b.remove();
+    }catch(e){ b.disabled = false; b.textContent = "✨ Analyse IA précise (recommandé)"; toast(e.message); }
+  };
+};
+
+/* 4. QCM : fausses réponses plausibles (même type, vocabulaire proche) */
+mkQCM = function(c, pool){
+  const t = new Set(tokenize(c.a));
+  const cand = pool.filter(x=>x.id!==c.id && x.a!==c.a).map(x=>({
+    a:x.a, s:(x.type===c.type?2:0) + tokenize(x.a).filter(w=>t.has(w)).length + Math.random()
+  })).sort((a,b)=>b.s-a.s);
+  const wrongs = [...new Set(cand.map(x=>x.a))].slice(0,3);
+  return {mode:"qcm", card:c, choices:[...wrongs, c.a].sort(()=>Math.random()-.5), answer:c.a};
+};
+/* Bug d'origine : « Entrelacement » appelait mkQ, qui n'existait pas */
+window.mkQ = (c, pool)=> mkQCM(c, pool);
+})();
+
 render();
 </script>
 </body>
