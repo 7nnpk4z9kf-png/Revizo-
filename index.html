@@ -2893,6 +2893,46 @@ const hi = (s, terms) => {
   }
   return h;
 };
+/* Emojis contextuels : un pictogramme adapté au thème de chaque élément */
+const EMOJIMAP = [
+  [/(cerveau|enc[ée]phale|neurone|synapse|neurotrans|cogniti|m[ée]moir)/i,"🧠"],
+  [/(c[œoe]ur|cardiaque|myocarde|battement)/i,"🫀"],
+  [/(sang|h[ée]mat|art[èe]r|basilair|veine|capillaire|aorte|carotide|circul|anastomose|vasculaire)/i,"🩸"],
+  [/(poumon|respir|bronch|trach[ée]|oxyg[èe]ne|\bO2\b|gazeux)/i,"🫁"],
+  [/(dent|dentaire|dentition)/i,"🦷"],
+  [/(muscle|muscul|tendon|contraction|myologie)/i,"💪"],
+  [/(os\b|osseux|squelett|cr[âa]ne|vert[èe]br|articulation|ost[ée]o)/i,"🦴"],
+  [/(estomac|intestin|digest|foie|h[ée]pat|pancr[ée]as|bile|salive|nutrition|aliment|nutriment)/i,"🍽️"],
+  [/(rein|r[ée]nal|urine|urinaire|n[ée]phron)/i,"🫘"],
+  [/(hormone|endocrin|thyro[ïi]de|diab[èe]te|insuline)/i,"🧪"],
+  [/(grossesse|embryon|f[œo]tus|reproduct)/i,"🤰"],
+  [/(peau|cutan[ée]|[ée]piderme|derme)/i,"🩹"],
+  [/(œil|oeil|vision|r[ée]tine|optique|visuel)/i,"👁️"],
+  [/(oreille|audition|cochl[ée]|auditif)/i,"👂"],
+  [/(m[ée]dicament|traitement|th[ée]rapeu|clinique|patholog|sympt[ôo]me|maladie)/i,"💊"],
+  [/(cellule|mitose|m[ée]iose|mitochond|ADN|ARN|chromosom|g[ée]n[ée]tique|prot[ée]ine|enzyme)/i,"🔬"],
+  [/(bact[ée]rie|virus|infection|immun|antig[èe]ne|anticorps|pathog[èe]ne)/i,"🦠"],
+  [/(plante|v[ée]g[ée]tal|feuille|fleur|photosynth|chlorophyl|graine|arbre)/i,"🌿"],
+  [/(climat|[ée]colog|environn|plan[èe]te|gaz [àa] effet)/i,"🌍"],
+  [/(guerre|bataille|r[ée]volution|empire|roi|royaume|trait[ée] de|invasion|si[èe]cle|pharaon|antiquit[ée])/i,"⚔️"],
+  [/(loi|droit|constitution|tribunal|justice|juridi)/i,"⚖️"],
+  [/(vote|[ée]lection|d[ée]mocratie|pr[ée]sident|politique|citoyen)/i,"🗳️"],
+  [/([ée]conomie|monnaie|march[ée]|inflation|commerce|bourse|entreprise)/i,"💰"],
+  [/([ée]quation|th[ée]or[èe]me|d[ée]monstration|g[ée]om[ée]tri|trigonom[ée]tri|d[ée]riv[ée]|int[ée]grale|probabilit|statisti|pourcent)/i,"📐"],
+  [/(chimie|mol[ée]cul|atome|\bion\b|acide|oxyd|r[ée]action chimique)/i,"⚗️"],
+  [/(physique|[ée]nergie|force de|vitesse|acc[ée]l[ée]ration|newton|gravit)/i,"⚛️"],
+  [/(informatique|algorithme|programme|donn[ée]es|r[ée]seau|num[ée]rique)/i,"💻"],
+  [/(langue|grammair|conjugaison|verbe|litt[ée]r|po[èe]s|roman|[ée]critur|auteur)/i,"✍️"],
+  [/(g[ée]ograph|carte|r[ée]gion|ville|fleuve|montagne|relief)/i,"🗺️"]
+];
+const EMOJI_RX = /\p{Extended_Pictographic}/u;
+function emoOf(x){
+  if(!x) return "";
+  if(EMOJI_RX.test(x.slice(0,3))) return "";
+  for(const e of EMOJIMAP) if(e[0].test(x)) return e[1];
+  return "";
+}
+const emoHi = (x, terms) => { const e = emoOf(x); return (e ? e + " " : "") + hi(x, terms); };
 function boldTerm(x, t){
   if(!t) return hi(x);
   const h = hi(x), r = new RegExp("(" + escRx(esc(t)) + ")", "i");
@@ -2915,9 +2955,9 @@ function advice(chs){
 function subHTML(s, terms){
   let h = "";
   if(s.defs.length) h += '<div class="rv-lbl lb-def">📖 Définitions</div>' + s.defs.map(d=>'<div class="rv-it def">' + boldTerm(d.x, d.t) + '</div>').join("");
-  if(s.keys.length) h += '<div class="rv-lbl lb-key">⭐ Points clés</div>' + s.keys.map(k=>'<div class="rv-it key">' + hi(k.x, terms) + '</div>').join("");
-  if(s.lists.length) h += '<div class="rv-lbl lb-list">📋 À connaître par cœur</div>' + s.lists.map(l=>'<div class="rv-it key">' + (l.t ? "<b>" + hi(l.t, terms) + "</b> (" + l.items.length + ")" : "<b>" + l.items.length + " éléments</b>") + '<ol>' + l.items.map(i=>"<li>" + hi(i, terms) + "</li>").join("") + '</ol>' + (l.mn ? '<span class="rv-mn">🧠 Initiales : ' + esc(l.mn) + '</span>' : '') + '</div>').join("");
-  if(s.nums.length) h += '<div class="rv-lbl lb-num">🔢 Chiffres et dates</div>' + s.nums.map(n=>'<div class="rv-it num">' + hi(n.x, terms) + '</div>').join("");
+  if(s.keys.length) h += '<div class="rv-lbl lb-key">⭐ Points clés</div>' + s.keys.map(k=>'<div class="rv-it key">' + emoHi(k.x, terms) + '</div>').join("");
+  if(s.lists.length) h += '<div class="rv-lbl lb-list">📋 À connaître par cœur</div>' + s.lists.map(l=>'<div class="rv-it key">' + (l.t ? "<b>" + hi(l.t, terms) + "</b> (" + l.items.length + ")" : "<b>" + l.items.length + " éléments</b>") + '<ol>' + l.items.map(i=>"<li>" + emoHi(i, terms) + "</li>").join("") + '</ol>' + (l.mn ? '<span class="rv-mn">🧠 Initiales : ' + esc(l.mn) + '</span>' : '') + '</div>').join("");
+  if(s.nums.length) h += '<div class="rv-lbl lb-num">🔢 Chiffres et dates</div>' + s.nums.map(n=>'<div class="rv-it num">' + (/\b(1[0-9]{3}|20[0-9]{2})\b/.test(n.x) ? "📅 " : "") + hi(n.x, terms) + '</div>').join("");
   if((s.forms||[]).length) h += '<div class="rv-lbl lb-form">🧮 Formules</div>' + s.forms.map(f=>'<div class="rv-it form">' + esc(f.x) + '</div>').join("");
   if(s.ex.length) h += '<div class="rv-lbl lb-ex">💡 Exemples du cours</div>' + s.ex.map(e=>'<div class="rv-it ex">' + hi(e.x, terms) + '</div>').join("");
   if(s.traps.length) h += '<div class="rv-lbl lb-trap">⚠️ Pièges et nuances</div>' + s.traps.map(t=>'<div class="rv-it trap">' + hi(t.x, terms) + '</div>').join("");
@@ -2943,7 +2983,7 @@ tabFiche = function(d){
   chs.forEach((c,i)=>{
     const m = secMastery(d, c);
     h += '<div class="rv-ch" id="fch-' + i + '"><div class="rv-ch-h" style="background:' + PAL[i%PAL.length] + '"><span>' + esc(numT(i, c.title)) + '</span>' + (m===null?'':'<span class="pill">' + m + '% maîtrisé</span>') + '</div><div class="rv-ch-b">';
-    if(c.ess && c.ess.length) h += '<div class="rv-ess"><div class="rv-lbl lb-key" style="margin-top:0">🎯 L\'essentiel</div>' + c.ess.map(x=>'<div class="rv-it key">' + hi(x, terms) + '</div>').join("") + '</div>';
+    if(c.ess && c.ess.length) h += '<div class="rv-ess"><div class="rv-lbl lb-key" style="margin-top:0">🎯 L\'essentiel</div>' + c.ess.map(x=>'<div class="rv-it key">' + emoHi(x, terms) + '</div>').join("") + '</div>';
     c.subs.forEach(s=>{ const b = subHTML(s, terms); if(!b) return; h += (s.title ? '<div class="rv-st">' + esc(s.title) + '</div>' : '') + b; });
     if(c.mnemo) h += '<div class="memo">🧠 ' + esc(c.mnemo) + '</div>';
     h += '</div></div>';
@@ -2964,7 +3004,7 @@ tabCours = function(d){
         + c.subs.map(s=>{
           const terms = s.defs.map(x=>x.t).filter(Boolean);
           const body = (s.paras && s.paras.length) ? s.paras.map(p=>{
-            if(p.k === "ul") return (p.t && !s.paras.some(q=>q.k==="p" && q.x.replace(/\s*:\s*$/,"") === p.t) ? '<p><b>' + hi(p.t) + '</b></p>' : '') + '<ul>' + p.items.map(it=>'<li>' + hi(it) + '</li>').join("") + '</ul>';
+            if(p.k === "ul") return (p.t && !s.paras.some(q=>q.k==="p" && q.x.replace(/\s*:\s*$/,"") === p.t) ? '<p><b>' + hi(p.t) + '</b></p>' : '') + '<ul>' + p.items.map(it=>'<li>' + emoHi(it) + '</li>').join("") + '</ul>';
             let x = hi(p.x); terms.forEach(t=>{ const r = new RegExp("(" + escRx(esc(t)) + ")", "i"); x = x.replace(r, '<mark class="rv-term">$1</mark>'); });
             return '<p>' + x + '</p>';
           }).join("") : subHTML(s, terms);
@@ -3077,7 +3117,7 @@ tabPlan = function(d){
     + '<p class="muted" style="font-size:12px;text-align:center;margin-top:8px">Touche un chapitre pour l\'ouvrir ou le fermer, et une notion pour voir son contenu.' + (S2.q ? " Mode révision : essaie de retrouver la réponse avant de la révéler." : "") + '</p>';
 };
 function notionModal(d, n){
-  const body = n.kind === "list" ? '<ol style="margin:6px 0 0;padding-left:20px;line-height:1.6">' + n.items.map(i=>'<li>' + hi(i) + '</li>').join("") + '</ol>' + (n.mn ? '<span class="rv-mn">🧠 Initiales : ' + esc(n.mn) + '</span>' : '')
+  const body = n.kind === "list" ? '<ol style="margin:6px 0 0;padding-left:20px;line-height:1.6">' + n.items.map(i=>'<li>' + emoHi(i) + '</li>').join("") + '</ol>' + (n.mn ? '<span class="rv-mn">🧠 Initiales : ' + esc(n.mn) + '</span>' : '')
     : '<p style="line-height:1.6;margin:6px 0 0">' + (n.kind === "def" ? boldTerm(n.body, n.label) : hi(n.body)) + '</p>';
   const ci = +String(n.id).match(/^c(\d+)/)[1];
   const kinds = {def:"📖 Définition", list:"📋 Liste à connaître", key:"⭐ Point clé", num:"🔢 Chiffre clé", trap:"⚠️ Piège"};
