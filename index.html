@@ -2879,7 +2879,56 @@ css.textContent = `
   .rv-lbl.lb-def,.rv-lbl.lb-key,.rv-lbl.lb-list,.rv-lbl.lb-num,.rv-lbl.lb-form,.rv-lbl.lb-ex,.rv-lbl.lb-trap{color:#000 !important}
   .rv-ch{break-inside:auto}
 }`;
-document.head.appendChild(css);
+
+/* ================= 8b. ORDINATEUR (>= 900px) ================= */
+const cssD = document.createElement("style");
+cssD.textContent = `
+@media (min-width:900px){
+  #app{max-width:1120px;padding-bottom:122px}
+  .pad{padding:24px 32px}
+  header.top{padding:20px 32px 10px}
+  header.top h1{font-size:24px}
+  h2{font-size:20px}
+  .hero{padding:28px 32px;border-radius:28px}
+  .hero .big{font-size:44px}
+  .qa-tile{padding:22px 10px 18px;font-size:34px;border-radius:20px}
+  .qa-tile span{font-size:13px}
+  .deck2{padding:14px 16px 14px 0}
+  .deck2 .name{font-size:16px}
+  .stat-grid{grid-template-columns:repeat(4,1fr)}
+  .modal .stat-grid{grid-template-columns:repeat(2,1fr)}
+  .src-grid{grid-template-columns:repeat(4,1fr)}
+  .src{padding:22px 14px}
+  .src .ico{font-size:34px}
+  .bars{height:130px}
+  nav.bottom{background:transparent !important;border-top:none !important;box-shadow:none !important;bottom:20px;padding-bottom:0}
+  nav.bottom .inner{max-width:600px;background:rgba(31,37,33,.92);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:99px;box-shadow:0 14px 40px rgba(0,0,0,.45);padding:6px 10px;margin:0 auto}
+  nav.bottom button{border-radius:99px;padding:10px 0 9px}
+  .modal-bg{align-items:flex-start}
+  .modal{max-width:640px;margin:40px auto 24px;border-radius:26px}
+  .fcard-wrap{justify-content:center;padding:24px}
+  .fcard{min-height:430px;max-width:680px;border-radius:32px}
+  .fq{font-size:26px}
+  .fa{font-size:22px}
+  .falist{font-size:17px}
+  .qchoices{max-width:720px;margin:0 auto}
+  .tabs{padding:6px 32px 0}
+  .rv-f{max-width:880px;margin:0 auto;padding:24px 30px}
+  .rv-f h2{font-size:26px}
+  .rv-cours{max-width:880px;margin:0 auto}
+  .rv-cours p,.rv-it{font-size:15.5px}
+  .rv-st{font-size:16px}
+  .rv-lex{columns:2;column-gap:30px}
+  .rv-mmwrap{max-width:920px;margin:0 auto;max-height:80vh}
+  .tech-item{padding:16px 18px}
+  .chat-box{max-width:860px;margin:0 auto;width:100%}
+}
+@media (min-width:900px) and (max-width:1100px){
+  .stat-grid{grid-template-columns:repeat(2,1fr)}
+  .src-grid{grid-template-columns:repeat(2,1fr)}
+  .rv-lex{columns:2}
+}`;
+document.head.appendChild(cssD);
 
 /* ================= 9. FICHE DE RÉVISION ================= */
 const hi = (s, terms) => {
