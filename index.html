@@ -1149,7 +1149,7 @@ function tabCards(d){
     <div class="carditem">
       <div class="grow">
         <div style="font-size:14px"><span class="type-b">${TYPEICO[c.type]||""} ${typeLabel(c.type)}</span>${c.by==="ai"?'<span class="ai-b">🤖 IA</span>':""}${esc(c.q)}</div>
-        <div class="muted" style="margin-top:3px">${esc(c.a).slice(0,140)}${c.a.length>140?"…":""}</div>
+        <div class="muted" style="margin-top:3px">${esc(c.a.length>140 ? c.a.slice(0,140).replace(/\s+\S*$/,"")+"…" : c.a)}</div>
         <div class="muted" style="margin-top:5px;font-size:11px">facilité ${(c.ease||2.5).toFixed(2)} · ${c.due<=Date.now()?"à réviser":"prochaine : "+new Date(c.due).toLocaleDateString("fr-FR")}</div>
       </div>
       <button class="del" data-del="${c.id}">✕</button>
@@ -1592,7 +1592,8 @@ function vExtract(){
     const text = $("#x-text").value;
     S.opt = S.opt || {fidel:false};
     S.opt.fidel = !!(document.getElementById("x-fidel") && $("#x-fidel").checked); save();
-    const manual = parseNotes(text);
+    const isSlides = (text.match(/## \[Diapo \d+\]/g)||[]).length >= 4;
+    const manual = isSlides ? [] : parseNotes(text);
     const an = analyzeText(text, $("#x-new").value.trim() || "", S.opt.fidel);
     const all = an.cards.concat(manual.filter(c=>!an.cards.some(x=>x.q.toLowerCase()===c.q.toLowerCase())));
     const by = t => all.filter(c=>c.type===t);
@@ -1600,11 +1601,12 @@ function vExtract(){
     let syn = '<div class="card"><b>📋 Fiche de synthèse</b>'
       + '<div class="muted" style="margin-top:4px">'+all.length+' cartes proposées · '+an.outline.length+' chapitre(s)' + ((VIEW.slides && VIEW.slides.length) ? ' · 📊 ' + VIEW.slides.length + ' schéma(s) de diapos' : '') + '</div>';
     syn += '<div class="tech-sec">🗺️ Plan du cours</div>';
-    an.outline.forEach(o=>{
+    an.outline.slice(0,30).forEach(o=>{
       syn += '<div style="border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0"><b style="font-size:13.5px">'+cut(o.title,50)+'</b>'
         + o.items.slice(0,6).map(it=>'<div class="muted" style="font-size:12px;margin-top:2px">• '+cut(it.replace(/^[-•]\s*/,""),70)+'</div>').join("")
         + (o.items.length>6?'<div class="muted" style="font-size:11px">… +'+(o.items.length-6)+' points</div>':'')+'</div>';
     });
+    if(an.outline.length > 30) syn += '<div class="muted" style="font-size:11px">… +'+(an.outline.length-30)+' sections</div>';
     const SECTIONS = [["def","📖 Définitions"],["key","🔑 Phrases clés"],["fact","📌 Points clés"],["arg","💡 Arguments + exemples"],["hyp","❓ Hypothèses"],["cmp","⚖️ Comparaisons"],["trap","⚠️ Pièges à éviter"],["mnemo","🧠 Mnémotechniques"]];
     SECTIONS.forEach(([t,label])=>{
       const cs = by(t);
@@ -1625,7 +1627,9 @@ function vExtract(){
     if(!deck){ deck = {id:uid(), name:"Mes notes", color:COLORS[0], cards:[], outline:[]}; S.decks.push(deck); }
     deck.outline = (deck.outline && deck.outline.length) ? deck.outline.concat(an.outline.filter(o=>!deck.outline.some(e=>e.title===o.title))) : an.outline;
     const FULLCAP = 600000;
-    let ft = ((deck.fulltext||"") + "\n" + text);
+    let ft;
+    if(isSlides) ft = text;
+    else ft = (deck.fulltext||"").indexOf(text) >= 0 ? deck.fulltext : ((deck.fulltext||"") + "\n" + text);
     if(ft.length > FULLCAP){ ft = ft.slice(0, FULLCAP); toast("📖 Texte très long : " + Math.round(FULLCAP/1000) + "k caractères conservés"); }
     deck.fulltext = ft;
     deck.slides = (VIEW.slides && VIEW.slides.length) ? VIEW.slides : (deck.slides || []);
@@ -2727,15 +2731,59 @@ function polishCards(cards, outline){
   out.sort((a,b)=>rank(a)-rank(b));
   return out;
 }
+function slideCourse(text){
+  const secs = [];
+  let cur = null;
+  String(text||"").split("\n").forEach(l=>{
+    const m = l.match(/^##\s*\[Diapo\s*(\d+)\]\s*(.*)$/);
+    if(m){ cur = {n:+m[1], title:(m[2]||"").trim() || ("Diapo " + m[1]), items:[]}; secs.push(cur); }
+    else if(cur && l.trim()) cur.items.push(l.trim());
+  });
+  const cards = [], seenT = new Set(), outline = [];
+  secs.forEach(s=>{
+    const seenL = new Set();
+    const lines = s.items.filter(l=>{ const k = norm(l).replace(/^[-•*]\s*/,""); if(seenL.has(k)) return false; seenL.add(k); return true; });
+    const body = lines.map(l=>l.replace(/^[-•*]\s*/,"")).filter(x=>x && x !== s.title);
+    if(body.length){
+      let q = s.title;
+      if(seenT.has(norm(s.title))) q = s.title + " (diapo " + s.n + ")";
+      else seenT.add(norm(s.title));
+      cards.push({id:uid(), q, a:body.map(b=>"• " + b).join("\n"), type:"fact", lvl:"facile", sec:"Diapo "+s.n, src:s.title, box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
+    }
+    outline.push({v:3, title:"[Diapo "+s.n+"] "+s.title, ess:[], subs:[], items:lines.map(l=>"• " + l.replace(/^[-•*]\s*/,""))});
+  });
+  return {title:"Diaporama", outline, cards, raw:[]};
+}
 analyzeText = (t, ti, fidel) => {
+  if((String(t||"").match(/## \[Diapo \d+\]/g)||[]).length >= 4) return slideCourse(t);
   const r = (!fidel && window.__ai && window.__ai.text === t) ? window.__ai.res : analyzeCourse(t, ti, fidel);
   if(!fidel){ try{ r.cards = polishCards(r.cards, r.outline); }catch(e){} }
   return r;
 };
 
 const _save = save;
-save = function(){ try{ _save(); }catch(e){ toast("⚠️ Stockage plein : supprime un paquet ou exporte une sauvegarde"); } };
+save = function(){
+  const put = ()=>{ try{ localStorage.setItem("revizo", JSON.stringify(S)); return true; }catch(e){ return false; } };
+  if(put()) return;
+  S.decks.forEach(d=>{ if(d.slides && d.slides.length > 12) d.slides = d.slides.slice(0, 12); });
+  if(put()){ toast("⚠️ Stockage plein : schémas réduits (12 par paquet) pour pouvoir sauvegarder"); return; }
+  S.decks.forEach(d=>{ if(d.slides) d.slides = []; });
+  if(put()){ toast("⚠️ Stockage plein : schémas des diapos non sauvegardés — tout le texte reste intact"); return; }
+  S.decks.forEach(d=>{ if(d.fulltext && d.fulltext.length > 150000) d.fulltext = d.fulltext.slice(0, 150000); });
+  if(put()){ toast("⚠️ Stockage plein : version allégée sauvegardée"); return; }
+  toast("⚠️ Stockage plein : supprime un paquet ou exporte une sauvegarde");
+};
 S.opt = S.opt || {fidel:false};
+/* Paquets déjà trop lourds : on allège les schémas au chargement */
+try{
+  (S.decks||[]).forEach(d=>{
+    if(d.slides && d.slides.length){
+      let tot = 0, keep = [];
+      for(const sl of d.slides){ tot += (sl.img||"").length; if(tot <= 1200000) keep.push(sl); }
+      if(keep.length !== d.slides.length){ d.slides = keep; save(); }
+    }
+  });
+}catch(e){}
 
 async function pdfToText(file){
   pdfjsLib.GlobalWorkerOptions.workerSrc = CDN + "/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
@@ -2777,18 +2825,18 @@ async function pdfToText(file){
     if(skipped.length) toast("🧹 " + skipped.length + " diapo(s) inutile(s) écartée(s) : " + skipped.slice(0,2).join(", ") + (skipped.length>2?"…":""));
     /* Schémas essentiels : les diapos qui contiennent des images sont conservées en visuel */
     try{
-      const OPS = pdfjsLib.OPS, budget = 2600000;
+      const OPS = pdfjsLib.OPS, budget = 1400000;
       let tot = 0;
-      for(let p=1; p<=pdf.numPages && slideImgs.length < 40 && tot < budget; p++){
+      for(let p=1; p<=pdf.numPages && slideImgs.length < 24 && tot < budget; p++){
         const page = await pdf.getPage(p), ops = await page.getOperatorList();
         let hasImg = false;
         for(let k=0; k<ops.fnArray.length; k++){ const f = ops.fnArray[k]; if(f === OPS.paintImageXObject || f === OPS.paintJpegXObject || f === OPS.paintInlineImageXObject){ hasImg = true; break; } }
         if(!hasImg) continue;
-        const base = page.getViewport({scale:1}), vp = page.getViewport({scale: Math.min(1.6, 1000/base.width)});
+        const base = page.getViewport({scale:1}), vp = page.getViewport({scale: Math.min(1.2, 900/base.width)});
         const cv = document.createElement("canvas"); cv.width = vp.width; cv.height = vp.height;
         await page.render({canvasContext:cv.getContext("2d"), viewport:vp}).promise;
-        const du = cv.toDataURL("image/jpeg", 0.62);
-        if(du.length > 400000) continue;
+        const du = cv.toDataURL("image/jpeg", 0.55);
+        if(du.length > 220000) continue;
         tot += du.length; slideImgs.push({n:p, img:du});
         if(p % 4 === 0) toast("📊 Schémas : " + slideImgs.length + " capturés (diapo " + p + ")…");
       }
@@ -2861,7 +2909,7 @@ readDoc = async function(file){
             const key = "ppt/media/" + t, f = zip.files[key];
             if(!f || seenMedia.has(key)) continue;
             seenMedia.add(key);
-            if(pptImgs.length >= 40 || imgTot > 2600000) continue;
+            if(pptImgs.length >= 24 || imgTot > 1400000) continue;
             const bytes = await f.async("uint8array");
             if(bytes.length < 12000) continue;
             const du = await imgBytesToDataURL(bytes);
