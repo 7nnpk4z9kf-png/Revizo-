@@ -171,7 +171,7 @@
   .modal-bg{position:fixed;inset:0;background:rgba(23,48,34,.45);z-index:40;display:flex;align-items:flex-end;justify-content:center}
   .modal{background:#fff;border:none;border-radius:26px 26px 0 0;width:100%;max-width:520px;padding:18px 16px 26px;max-height:86dvh;overflow:auto;box-shadow:0 -12px 40px rgba(20,40,28,.25)}
   .modal h3{margin:0 0 4px;font-size:17px}
-  .carditem{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:16px;background:var(--card2);border:none;margin-bottom:8px}
+  .carditem{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:16px;background:var(--card2);border:none;margin-bottom:8px;cursor:pointer}
   .carditem .del{background:none;border:none;color:var(--bad);font-size:16px;cursor:pointer;padding:2px 4px}
   .delbtn{background:#fff;border:1.5px solid #f6cdd4;color:var(--bad);border-radius:14px;padding:11px;font-size:14px;font-weight:600;width:100%;cursor:pointer;margin-top:8px}
   .fiche{--fcol:#7c6cff;background:#fff;border-radius:16px;padding:14px;border-top:6px solid var(--fcol);box-shadow:0 2px 10px rgba(0,0,0,.06)}
@@ -1266,6 +1266,24 @@ function bindDeck(d, tab){
       btn.onclick = ()=>{ stopSpeak(); render(); };
     };
   }
+  document.querySelectorAll(".carditem").forEach(el=>{
+    el.style.cursor = "pointer";
+    el.onclick = (e)=>{
+      if(e.target.closest("[data-del]")) return;
+      const del = el.querySelector("[data-del]");
+      const c = del ? d.cards.find(x=>x.id===del.dataset.del) : null;
+      if(c) modal('<h3>'+(TYPEICO[c.type]||"")+' '+typeLabel(c.type)+(c.sec?' <span class="muted" style="font-size:12px;font-weight:400">· '+esc(c.sec)+'</span>':'')+'</h3>'
+        + '<div class="fk" style="font-weight:800;font-size:15px">'+esc(c.q)+'</div>'
+        + '<div class="fk" style="white-space:pre-wrap">'+esc(c.a)+'</div>');
+    };
+  });
+  document.querySelectorAll("[data-del]").forEach(b=>{
+    b.onclick = (e)=>{
+      e.stopPropagation();
+      const i = d.cards.findIndex(x=>x.id===b.dataset.del);
+      if(i >= 0){ d.cards.splice(i,1); save(); render(); }
+    };
+  });
 }
 function addCardModal(d){
   modal('<h3>Nouvelle carte</h3><label>Question / Recto</label><textarea id="m-q" style="min-height:60px"></textarea>' +
@@ -2797,8 +2815,21 @@ try{
       for(const sl of d.slides){ tot += (sl.img||"").length; if(tot <= 1200000) keep.push(sl); }
       if(keep.length !== d.slides.length){ d.slides = keep; save(); }
     }
+    /* Diaporama importé avec l'ancienne version : on reconstruit titres + contenus */
+    if(((d.fulltext||"").match(/## \[Diapo \d+\]/g)||[]).length >= 4 && (!d.outline || !d.outline.length || d.outline.some(o=>!o.subs || !o.subs.length))){
+      const map = {};
+      (d.cards||[]).forEach(c=>{ map[c.q.toLowerCase().trim()] = c; });
+      const an = slideCourse(d.fulltext);
+      d.outline = an.outline;
+      d.cards = an.cards.map(nc=>{
+        const old = map[nc.q.toLowerCase().trim()];
+        return old ? Object.assign({}, nc, {box:old.box,ease:old.ease,reps:old.reps,interval:old.interval,due:old.due,hist:old.hist}) : nc;
+      });
+      save();
+    }
   });
 }catch(e){}
+window.addEventListener("error", function(ev){ try{ toast("⚠️ Erreur : " + (ev.message||"inconnue")); }catch(e){} });
 
 async function pdfToText(file){
   pdfjsLib.GlobalWorkerOptions.workerSrc = CDN + "/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
