@@ -1839,6 +1839,7 @@ function vSettings(){
       if(r.ok){ toast("✅ Clé valide — connexion "+(isOA?"OpenAI":"Mistral")+" confirmée"); return; }
       if(r.status === 401) toast("❌ Clé refusée (401) : recopie-la entièrement depuis la console");
       else if(r.status === 429) toast("⚠️ Clé valide mais quota dépassé — réessaie plus tard");
+      else if(r.status === 402) toast("💳 Clé valide mais crédits épuisés — approvisionne ton compte sur console.mistral.ai (Facturation)");
       else toast("❌ Erreur "+r.status+" — vérifie la clé et le fournisseur");
     }catch(e){ toast("❌ Connexion impossible : réseau ou blocage du navigateur"); }
   };
@@ -2046,7 +2047,7 @@ aiCall = async function(prompt, json, tier){
       if(!r.ok) throw new Error("HTTP "+r.status);
       const txt = (await r.json()).choices[0].message.content;
       if(txt) return txt;
-    }catch(e){ window.__aiLastErr = e && e.message ? e.message : "échec réseau"; }
+    }catch(e){ const m0 = e && e.message ? e.message : "échec réseau"; window.__aiLastErr = m0 === "HTTP 402" ? "crédits épuisés — ajoute des crédits sur console.mistral.ai (Facturation)" : m0; }
   }
   return null;
 };
