@@ -1216,7 +1216,7 @@ function bindDeck(d, tab){
   if($("#addc")) $("#addc").onclick = ()=> addCardModal(d);
   if($("#rean")) $("#rean").onclick = ()=>{
     if(!confirm("Recréer toutes les fiches de ce paquet à partir du texte importé ? Les fiches longues seront découpées ; la progression des fiches identiques est conservée.")) return;
-    const an = analyzeText(d.fulltext, d.name);
+    const an = analyzeText(d.fulltext, d.name, S.opt && S.opt.fidel);
     const map = {};
     d.cards.forEach(c=>{ map[c.q.toLowerCase().trim()] = c; });
     d.outline = an.outline;
@@ -1586,8 +1586,10 @@ function vExtract(){
   $("#bk").onclick = ()=>{ VIEW={name:"create"}; render(); };
   $("#x-go").onclick = ()=>{
     const text = $("#x-text").value;
+    S.opt = S.opt || {fidel:false};
+    S.opt.fidel = fidelNow(); save();
     const manual = parseNotes(text);
-    const an = analyzeText(text, $("#x-new").value.trim() || "");
+    const an = analyzeText(text, $("#x-new").value.trim() || "", S.opt.fidel);
     const all = an.cards.concat(manual.filter(c=>!an.cards.some(x=>x.q.toLowerCase()===c.q.toLowerCase())));
     const by = t => all.filter(c=>c.type===t);
     const cut = (t,n)=> esc(t.length>n ? t.slice(0,n)+"…" : t);
@@ -1766,6 +1768,11 @@ function vSettings(){
       <input id="o-key" type="password" value="${S.ai&&S.ai.key?esc(S.ai.key):""}" placeholder="sk-…">
       <button class="btn" style="margin-top:12px" id="o-aisave">Enregistrer</button>
     </div>
+    <div class="card" style="margin-top:14px">
+      <h2 style="margin-top:0">📑 Fiches</h2>
+      <label style="display:flex;align-items:center;gap:10px;font-weight:600"><input type="checkbox" id="o-fidel" style="width:auto" ${S.opt&&S.opt.fidel?"checked":""}> Utiliser mes fiches telles quelles</label>
+      <p class="muted" style="font-size:12.5px;margin-top:6px">Coche cette option si tes fiches sont déjà bien faites : aucun plafond, aucune découpe, aucun raccourci — le texte importé reste intégralement intact dans les fiches et les cartes. Décochée, le moteur applique la méthode : sélection de l'essentiel (≈20%), définitions en 1-2 phrases, sections limitées pour tenir sur une page.</p>
+    </div>
     <h2>Sauvegarde</h2>
     <div class="row" style="gap:10px">
       <button class="btn sec" id="exp">⬇ Exporter</button>
@@ -1782,6 +1789,11 @@ function vSettings(){
     const k=$("#o-key").value.trim();
     S.ai = {provider:$("#o-prov").value, key:k||null};
     save(); toast(k?"IA activée ✅":"Clé effacée — mode local");
+  };
+  $("#o-fidel").onchange = ()=>{
+    S.opt = S.opt || {fidel:false};
+    S.opt.fidel = $("#o-fidel").checked;
+    save(); toast(S.opt.fidel ? "📑 Fiches telles quelles : texte importé intact" : "⚙️ Moteur de fiches optimisé (essentiel ≈20%)");
   };
   $("#exp").onclick = ()=>{
     const blob = new Blob([JSON.stringify(Object.assign({},S,{ai:S.ai?{provider:S.ai.provider,key:null}:null}),null,1)],{type:"application/json"});
@@ -2460,7 +2472,7 @@ function labelOf(s){
 }
 RV.labelOf = labelOf;
 
-function analyzeCourse(text, title){
+function analyzeCourse(text, title, fidel){
   const st = parseStructure(text, title), S = [];
   const chapters = st.chapters.map((c, ci)=>({title:c.title, raw:[c.title].concat(...c.subs.map(s=>[s.title].concat(s.lines))).filter(Boolean).join("\n"),
     subs:c.subs.map(sb=>extractSub(sb, {chTitle:c.title, ci}, S))}));
@@ -2486,14 +2498,19 @@ function analyzeCourse(text, title){
     ch.ess = pool.slice().sort((a,b)=>b.sc-a.sc).slice(0,n).sort((a,b)=>a.pos-b.pos).map(o=>(o.t && !norm(o.s).includes(norm(o.t))) ? o.t + " : " + o.s : o.s);
   });
   const cards = buildCards(chapters, w);
-  const outline = chapters.map(ch=>finalizeCh(ch));
+  const outline = chapters.map(ch=>finalizeCh(ch, fidel));
   return {title:st.title, outline, cards, raw:chapters.map(c=>c.raw)};
 }
 
-function finalizeCh(ch){
+function finalizeCh(ch, fidel){
+  /* Méthode fiche : garder ≈20% (l'essentiel), définitions en 1-2 phrases max.
+     Mode fidèle (fidel=true) : tout le texte importé est conservé sans modification. */
+  const two = x => { const p = (String(x).match(/[^.!?]+[.!?]*/g)||[x]).map(t=>t.trim()).filter(Boolean); return p.length>2 ? p.slice(0,2).join(" ") : String(x); };
+  const cap = (a,n)=> (fidel || !a) ? a : a.slice(0,n);
+  const dtwo = x => fidel ? x : two(x);
   const subs = ch.subs.map(X=>({title:X.title||"", paras:X.paras.map(p=>p.k==="ul" ? {k:"ul", t:p.t||"", items:p.items} : {k:"p", x:p.x}),
-    defs:X.defs.map(d=>({t:d.t, x:d.x})), keys:X.keys.map(k=>({x:k.x, label:k.label})), lists:X.lists.map(l=>({t:l.t||"", items:l.items, names:l.names, mn:l.mn})),
-    nums:X.nums.map(n=>({x:n.x, label:numLabel(n.x)})), ex:X.ex.map(e=>({x:e.x})), traps:X.traps.map(t=>({x:t.x})), forms:X.forms.map(f=>({x:f.x}))}));
+    defs:cap(X.defs,8).map(d=>({t:d.t, x:dtwo(d.x)})), keys:cap(X.keys,6).map(k=>({x:k.x, label:k.label})), lists:cap(X.lists,3).map(l=>({t:l.t||"", items:l.items, names:l.names, mn:l.mn})),
+    nums:cap(X.nums,6).map(n=>({x:n.x, label:numLabel(n.x)})), ex:cap(X.ex,3).map(e=>({x:e.x})), traps:cap(X.traps,3).map(t=>({x:t.x})), forms:cap(X.forms||[],4).map(f=>({x:f.x}))}));
   const items = [];
   subs.forEach(s=>{
     s.defs.forEach(d=>items.push("• " + (d.t ? d.t + " : " : "") + d.x));
@@ -2571,7 +2588,7 @@ function supported(x, C, ratio){
 const srcOk = (src, C)=> !src || flat(src).length < 12 || C.flat.includes(flat(src));
 const AIP = (title, t)=>`Tu es un professeur expert qui prépare des fiches de révision À PARTIR D'UN COURS FOURNI.
 RÈGLE ABSOLUE : utilise UNIQUEMENT le texte ci-dessous. N'ajoute aucune connaissance extérieure, aucun exemple, aucun chiffre absent du texte. Tu peux condenser sans jamais changer le sens, en gardant les termes techniques exacts, les chiffres, unités et dates. POUR LES DÉFINITIONS : reprends la phrase du cours AU PLUS PRÈS du texte original (verbatim), raccourcie seulement si nécessaire — jamais de reformulation libre.
-Sois EXHAUSTIF : chaque définition, chaque énumération, chaque chiffre ou date, chaque mise en garde du texte doit apparaître.
+Sélectionne l'ESSENTIEL (≈20% du contenu) : hiérarchise du plus important au plus détaillé, 1 idée = 1 élément court (définitions 1-2 phrases max, points clés 1 phrase). Rien d'essentiel ne doit être perdu : chaque définition, chaque énumération, chaque chiffre ou date, chaque mise en garde du texte doit apparaître.
 Chapitre : « ${title} »
 Réponds en JSON strict :
 {"essentiel":[{"x":"idée essentielle du chapitre en 1 phrase","src":"extrait exact"}],
@@ -2697,14 +2714,15 @@ function polishCards(cards, outline){
   out.sort((a,b)=>rank(a)-rank(b));
   return out;
 }
-analyzeText = (t, ti) => {
-  const r = (window.__ai && window.__ai.text === t) ? window.__ai.res : analyzeCourse(t, ti);
-  try{ r.cards = polishCards(r.cards, r.outline); }catch(e){}
+analyzeText = (t, ti, fidel) => {
+  const r = (!fidel && window.__ai && window.__ai.text === t) ? window.__ai.res : analyzeCourse(t, ti, fidel);
+  if(!fidel){ try{ r.cards = polishCards(r.cards, r.outline); }catch(e){} }
   return r;
 };
 
 const _save = save;
 save = function(){ try{ _save(); }catch(e){ toast("⚠️ Stockage plein : supprime un paquet ou exporte une sauvegarde"); } };
+S.opt = S.opt || {fidel:false};
 
 async function pdfToText(file){
   pdfjsLib.GlobalWorkerOptions.workerSrc = CDN + "/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
@@ -2779,17 +2797,20 @@ vExtract = function(){
   const ta = $("#x-text"), nm = $("#x-new");
   if(!ta || !nm) return;
   ta.insertAdjacentHTML("afterend", '<div class="muted" style="font-size:12px;margin-top:6px">Les lignes « # » sont les titres détectés (chapitres et sous-parties). Corrige-les si besoin : la fiche suit ce plan.</div>');
+  $("#x-go").insertAdjacentHTML("beforebegin", '<label class="muted" style="display:flex;align-items:center;gap:8px;font-size:12.5px;margin-top:12px"><input type="checkbox" id="x-fidel" style="width:auto" ' + (S.opt && S.opt.fidel ? "checked" : "") + '> 📑 Utiliser mes fiches telles quelles — aucune modification du texte importé</label>');
+  const fidelNow = ()=> !!(document.getElementById("x-fidel") && $("#x-fidel").checked);
   if(!nm.value){
     const h1 = (VIEW.text||"").match(/^#\s+(.+)$/m), src = VIEW.src||"";
     const guess = h1 ? h1[1] : (/\.\w{2,4}$/.test(src) ? src.replace(/\.\w{2,4}$/,"").replace(/[_-]+/g," ") : "");
     if(guess) nm.value = guess.slice(0,60);
   }
-  if(!(S.ai && S.ai.key)) return;
+  if(!(S.ai && S.ai.key) || fidelNow()) return;
   const b = document.createElement("button");
   b.className = "btn"; b.style.marginTop = "14px"; b.textContent = "✨ Analyse IA vérifiée (recommandé)";
   $("#x-go").before(b);
   b.onclick = async ()=>{
     const text = ta.value; b.disabled = true;
+    if(fidelNow()){ b.disabled = false; toast("📑 Mode « fiches telles quelles » : analyse IA désactivée"); return; }
     try{
       const res = await aiAnalyze(text, nm.value.trim(), (i,n)=>{ b.textContent = "✨ Chapitre " + i + "/" + n + "…"; });
       window.__ai = {text, res};
@@ -3021,10 +3042,12 @@ tabFiche = function(d){
   chs.forEach(c=>c.subs.forEach(s=>s.defs.forEach(x=>{ if(x.t) lex.push(x); })));
   lex.sort((a,b)=>a.t.localeCompare(b.t, "fr"));
   const terms = [...new Set(lex.map(x=>x.t))].filter(t=>t && t.length >= 3);
+  const obj = lex.length ? lex.slice(0,3).map(x=>x.t).join(", ") : (chs.length ? chs[0].title.replace(/^\s*([IVXLC]+|[A-H]|\d+(?:\.\d+)*)\s*[.)\-–—]?\s+(?=\S)/,"") : "");
+  const dense = (nd + np) > 45;
   const dates = [];
   chs.forEach(c=>c.subs.forEach(s=>s.nums.forEach(n=>{ const m = n.x.match(/\b(1[0-9]{3}|20[0-9]{2})\b/); if(m) dates.push({y:+m[1], x:n.x}); })));
   dates.sort((a,b)=>a.y-b.y);
-  let h = '<div class="rv-f"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>' + esc(d.name) + '</h2><div class="sub">Fiche de révision · ' + chs.length + ' chapitre' + (chs.length>1?"s":"") + ' · ' + nd + ' définition' + (nd>1?"s":"") + ' · ' + np + ' points à retenir' + (d.cards && d.cards.some(c=>c.by==="ai") ? ' · <span style="color:var(--acc);font-weight:700">🤖 enrichie par IA</span>' : '') + '</div></div>'
+  let h = '<div class="rv-f"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>' + esc(d.name) + '</h2><div class="sub">Fiche de révision · ' + chs.length + ' chapitre' + (chs.length>1?"s":"") + ' · ' + nd + ' définition' + (nd>1?"s":"") + ' · ' + np + ' points à retenir · 🎯 Objectif : ' + esc(short(obj, 90)) + (dense ? ' · ⚠️ fiche dense — révise chapitre par chapitre' : ' · ✔ tient sur une page') + (d.cards && d.cards.some(c=>c.by==="ai") ? ' · <span style="color:var(--acc);font-weight:700">🤖 enrichie par IA</span>' : '') + '</div></div>'
     + '<button class="fcol-btn rv-noprint" id="fcol" title="Couleur" style="background:' + (d.color||"#9fe0b4") + '"></button></div>'
     + advice(chs)
     + '<div class="rv-box rv-plan"><b>🗺️ Plan</b>' + chs.map((c,i)=>'<a href="#" data-fch="' + i + '"><span class="rv-n" style="background:' + PAL[i%PAL.length] + '">' + (i+1) + '</span>' + esc(c.title.replace(/^\s*([IVXLC]+|[A-H]|\d+(?:\.\d+)*)\s*[.)\-–—]?\s+(?=\S)/,"")) + '</a>').join("") + '</div>';
