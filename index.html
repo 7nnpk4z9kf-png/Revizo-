@@ -1804,7 +1804,8 @@ function vSettings(){
       <select id="o-prov"><option value="mistral" ${(!S.ai||S.ai.provider!=="openai")?"selected":""}>Mistral AI</option><option value="openai" ${(S.ai&&S.ai.provider==="openai")?"selected":""}>OpenAI</option></select>
       <label>Clé API</label>
       <input id="o-key" type="password" value="${S.ai&&S.ai.key?esc(S.ai.key):""}" placeholder="sk-…">
-      <button class="btn" style="margin-top:12px" id="o-aisave">Enregistrer</button>
+      <div id="o-status" class="muted" style="font-size:13px;margin-top:10px"></div>
+      <div class="row" style="gap:10px;margin-top:12px"><button class="btn" style="flex:1" id="o-aisave">Enregistrer</button><button class="btn sec" id="o-aitest">🔌 Tester la connexion</button></div>
     </div>
     <div class="card" style="margin-top:14px">
       <h2 style="margin-top:0">📑 Fiches</h2>
@@ -1823,11 +1824,32 @@ function vSettings(){
     <button class="delbtn" id="reset">Tout effacer</button>
     <p class="muted" style="margin-top:20px;text-align:center">Revizo v2 · répétition espacée SM-2 · données locales</p>
   </div>`;
-  $("#o-aisave").onclick = ()=>{
-    const k=$("#o-key").value.trim();
-    S.ai = {provider:$("#o-prov").value, key:k||null};
-    save(); toast(k?"IA activée ✅":"Clé effacée — mode local");
+  const aiStatus = ()=>{ const st=$("#o-status"); if(!st) return;
+    st.innerHTML = (S.ai && S.ai.key)
+      ? "✅ Clé enregistrée — fournisseur : <b>"+esc(S.ai.provider==="openai"?"OpenAI":"Mistral AI")+"</b> · bouton IA actif à l'import"
+      : "⚪ Aucune clé enregistrée — mode local (l'app fonctionne sans IA)"; };
+  const aiTest = async ()=>{
+    const k = ($("#o-key").value.trim() || (S.ai && S.ai.key) || "").replace(/[\s\u200B-\u200D\uFEFF]+/g,"");
+    if(!k) return toast("Colle d'abord ta clé API dans le champ");
+    const prov = $("#o-prov").value, isOA = prov === "openai";
+    const url = isOA ? "https://api.openai.com/v1/models" : "https://api.mistral.ai/v1/models";
+    toast("⏳ Test de connexion…");
+    try{
+      const r = await fetch(url, {headers:{"Authorization":"Bearer "+k}});
+      if(r.ok){ toast("✅ Clé valide — connexion "+(isOA?"OpenAI":"Mistral")+" confirmée"); return; }
+      if(r.status === 401) toast("❌ Clé refusée (401) : recopie-la entièrement depuis la console");
+      else if(r.status === 429) toast("⚠️ Clé valide mais quota dépassé — réessaie plus tard");
+      else toast("❌ Erreur "+r.status+" — vérifie la clé et le fournisseur");
+    }catch(e){ toast("❌ Connexion impossible : réseau ou blocage du navigateur"); }
   };
+  $("#o-aisave").onclick = ()=>{
+    const k=$("#o-key").value.trim().replace(/[\s\u200B-\u200D\uFEFF]+/g,"");
+    S.ai = {provider:$("#o-prov").value, key:k||null};
+    save(); aiStatus(); toast(k?"IA activée ✅ — appuie sur « Tester » pour vérifier la clé":"Clé effacée — mode local");
+  };
+  $("#o-key").addEventListener("keydown", e=>{ if(e.key === "Enter") $("#o-aisave").click(); });
+  $("#o-aitest").onclick = aiTest;
+  aiStatus();
   $("#o-fidel").onchange = ()=>{
     S.opt = S.opt || {fidel:false};
     S.opt.fidel = $("#o-fidel").checked;
@@ -2024,7 +2046,7 @@ aiCall = async function(prompt, json, tier){
       if(!r.ok) throw new Error("HTTP "+r.status);
       const txt = (await r.json()).choices[0].message.content;
       if(txt) return txt;
-    }catch(e){}
+    }catch(e){ window.__aiLastErr = e && e.message ? e.message : "échec réseau"; }
   }
   return null;
 };
@@ -2731,7 +2753,11 @@ async function aiAnalyze(text, title, onProg){
         if(keep(c, c=>c.q && c.a && !leak && supported(c.a, C) && supported(c.q, C, 0.5))) res.cards.push({q:String(c.q).trim(), a:String(c.a).trim(), type:TYPES[c.type] ? c.type : "def", lvl:c.d||"", sec:ch.title, src:c.src||""});
       });
     }
-    if(!ok){ stats.failed++; continue; }
+    if(!ok){
+      stats.failed++;
+      if(ci === 0 && window.__aiLastErr) throw new Error("API injoignable (" + window.__aiLastErr + ") — vérifie ta clé dans Options → 🔌 Tester la connexion");
+      continue;
+    }
     /* ÉTAPE 3 — VÉRIFICATION adversariale par le modèle de raisonnement */
     if(onProg) onProg(ci+1, base.outline.length, "\ud83d\udd0d Vérification");
     try{
@@ -3077,12 +3103,12 @@ vExtract = function(){
   b.className = "btn"; b.style.marginTop = "14px"; b.textContent = "✨ Analyse IA — réflexion avancée (lire → rédiger → vérifier)";
   $("#x-go").before(b);
   b.onclick = async ()=>{
-    const text = ta.value; b.disabled = true;
+    const text = ta.value; b.disabled = true; window.__aiLastErr = null;
     if(fidelNow()){ b.disabled = false; toast("📑 Mode « fiches telles quelles » : analyse IA désactivée"); return; }
     try{
       const res = await aiAnalyze(text, nm.value.trim(), (i,n,st)=>{ b.textContent = "✨ " + (st||"Chapitre") + " · " + i + "/" + n + "…"; });
       window.__ai = {text, res};
-      toast("✅ " + res.stats.kept + " éléments vérifiés · " + res.stats.dropped + " rejetés" + (res.stats.failed ? " · " + res.stats.failed + " chapitre(s) en analyse locale" : ""));
+      toast("✅ " + res.stats.kept + " éléments vérifiés · " + res.stats.dropped + " rejetés" + (res.stats.failed ? " · " + res.stats.failed + " chapitre(s) en analyse locale" + (window.__aiLastErr ? " — API : " + window.__aiLastErr : "") : ""));
       $("#x-go").click(); b.remove();
     }catch(e){ b.disabled = false; b.textContent = "✨ Analyse IA — réflexion avancée (lire → rédiger → vérifier)"; toast(e.message); }
   };
