@@ -1578,7 +1578,7 @@ function vExtract(){
   app.innerHTML = `
   <header class="top"><button class="back" id="bk">‹</button><h1>Texte extrait</h1><span class="pill">${esc((VIEW.src||"").slice(0,14))}</span></header>
   <div class="pad">
-    <div class="muted" style="margin-bottom:8px">${t.split(/\s+/).length} mots extraits</div>
+    <div class="muted" style="margin-bottom:8px">${t.split(/\s+/).filter(Boolean).length} mots extraits</div>
     <textarea id="x-text" style="min-height:200px">${esc(t)}</textarea>
     <label>Paquet cible</label>
     <select id="x-deck">${S.decks.map(d=>'<option value="'+d.id+'">'+esc(d.name)+'</option>').join("")}</select>
@@ -1590,6 +1590,7 @@ function vExtract(){
   $("#bk").onclick = ()=>{ VIEW={name:"create"}; render(); };
   $("#x-go").onclick = ()=>{
     const text = $("#x-text").value;
+    if(!text.trim()){ toast("Ajoute du texte avant de créer la fiche"); return; }
     S.opt = S.opt || {fidel:false};
     S.opt.fidel = !!(document.getElementById("x-fidel") && $("#x-fidel").checked); save();
     const isSlides = (text.match(/## \[Diapo \d+\]/g)||[]).length >= 4;
@@ -1629,7 +1630,7 @@ function vExtract(){
     const FULLCAP = 600000;
     let ft;
     if(isSlides) ft = text;
-    else ft = (deck.fulltext||"").indexOf(text) >= 0 ? deck.fulltext : ((deck.fulltext||"") + "\n" + text);
+    else ft = (deck.fulltext||"").indexOf(text) >= 0 ? (deck.fulltext||"") : ((deck.fulltext||"") + "\n" + text);
     if(ft.length > FULLCAP){ ft = ft.slice(0, FULLCAP); toast("📖 Texte très long : " + Math.round(FULLCAP/1000) + "k caractères conservés"); }
     deck.fulltext = ft;
     deck.slides = (VIEW.slides && VIEW.slides.length) ? VIEW.slides : (deck.slides || []);
@@ -3361,6 +3362,7 @@ function notionModal(d, n){
   $("#mm-go").onclick = ()=>{ closeModal(); VIEW = {name:"deck", id:d.id, tab:"cours"}; render(); setTimeout(()=>{ const el = $("#ch-" + ci); if(el) el.scrollIntoView({behavior:"smooth", block:"start"}); }, 120); };
 }
 function bindMM(d){
+  if(!$("#mmw")) return; // paquet sans cours : pas de carte à piloter
   const st = VIEW.mm, rer = ()=>{ const w = $("#mmw"), sx = w ? w.scrollLeft : 0, sy = w ? w.scrollTop : 0, ys = window.scrollY; $("#tabbody").innerHTML = tabPlan(d); bindMM(d); const w2 = $("#mmw"); if(w2){ w2.scrollLeft = sx; w2.scrollTop = sy; } window.scrollTo(0, ys); };
   $("#mm-q").onclick = ()=>{ st.q = !st.q; rer(); };
   $("#mm-open").onclick = ()=>{ st.c = []; rer(); };
