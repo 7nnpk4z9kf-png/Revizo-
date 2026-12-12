@@ -1587,7 +1587,7 @@ function vExtract(){
   $("#x-go").onclick = ()=>{
     const text = $("#x-text").value;
     S.opt = S.opt || {fidel:false};
-    S.opt.fidel = fidelNow(); save();
+    S.opt.fidel = !!(document.getElementById("x-fidel") && $("#x-fidel").checked); save();
     const manual = parseNotes(text);
     const an = analyzeText(text, $("#x-new").value.trim() || "", S.opt.fidel);
     const all = an.cards.concat(manual.filter(c=>!an.cards.some(x=>x.q.toLowerCase()===c.q.toLowerCase())));
