@@ -132,8 +132,9 @@
   .ftag{position:absolute;top:14px;left:16px;font-size:11px;color:var(--muted);font-weight:600}
   .factions{display:flex;gap:10px;padding:0 16px 14px}
   .factions button{flex:1}
-  .tabs{display:flex;gap:6px;padding:6px 16px 0;flex-wrap:wrap}
-  .tabs button{background:#fff;border:none;color:var(--muted);border-radius:99px;padding:8px 15px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:var(--shadow-sm)}
+  .tabs{display:flex;gap:7px;padding:8px 16px 4px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tabs::-webkit-scrollbar{display:none}
+  .tabs button{background:#fff;border:none;color:var(--muted);border-radius:99px;padding:10px 17px;font-size:14px;font-weight:600;cursor:pointer;box-shadow:var(--shadow-sm);white-space:nowrap;flex:0 0 auto}
   .tabs button.on{background:var(--txt);color:#fff;font-weight:700}
   .qchoices{display:flex;flex-direction:column;gap:10px;padding:8px 16px}
   .qchoices button{
@@ -3037,7 +3038,8 @@ cssD.textContent = `
   .fa{font-size:22px}
   .falist{font-size:17px}
   .qchoices{max-width:720px;margin:0 auto}
-  .tabs{padding:6px 32px 0}
+  .tabs{gap:10px;padding:10px 32px 4px}
+  .tabs button{font-size:15px;padding:11px 22px;font-weight:700}
   .rv-f{max-width:880px;margin:0 auto;padding:24px 30px}
   .rv-f h2{font-size:26px}
   .rv-cours{max-width:880px;margin:0 auto}
