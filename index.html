@@ -1033,7 +1033,14 @@ function autoSchemas(d){
 }
 function tabSchema(d){
   setTimeout(()=>loadSchemas(d), 0);
-  return '<div id="sch-auto"></div><div id="sch-real"></div>';
+  let g = "";
+  if(d.slides && d.slides.length){
+    g = '<div class="muted" style="margin:2px 2px 8px;font-weight:600">\ud83d\udcca Schémas du diaporama (' + d.slides.length + ')</div>'
+      + d.slides.map(sl=>'<div class="card" style="margin-bottom:10px;padding:10px"><div class="muted" style="font-size:11.5px;margin-bottom:6px">Diapo ' + sl.n + '</div><img src="' + sl.img + '" alt="Diapo ' + sl.n + '" style="width:100%;border-radius:14px;display:block" loading="lazy"></div>').join("");
+  } else if(d.fulltext && d.fulltext.indexOf("## [Diapo") >= 0){
+    g = '<div class="card"><div class="muted">\ud83d\udcca Ce cours vient d\'un diaporama mais aucun schéma n\'a été conservé (espace de stockage insuffisant ou import antérieur). Réimportez le PowerPoint pour capturer les schémas.</div></div>';
+  }
+  return g + '<div id="sch-auto"></div><div id="sch-real"></div>';
 }
 async function loadSchemas(d){
   const wrap1 = document.getElementById("sch-real");
