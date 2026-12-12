@@ -132,10 +132,13 @@
   .ftag{position:absolute;top:14px;left:16px;font-size:11px;color:var(--muted);font-weight:600}
   .factions{display:flex;gap:10px;padding:0 16px 14px}
   .factions button{flex:1}
-  .tabs{display:flex;gap:7px;padding:8px 16px 4px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+  .tabs{position:sticky;top:0;z-index:40;display:flex;gap:7px;padding:10px 16px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;background:var(--bg);box-shadow:0 10px 18px -16px rgba(0,0,0,.5)}
   .tabs::-webkit-scrollbar{display:none}
-  .tabs button{background:#fff;border:none;color:var(--muted);border-radius:99px;padding:10px 17px;font-size:14px;font-weight:600;cursor:pointer;box-shadow:var(--shadow-sm);white-space:nowrap;flex:0 0 auto}
-  .tabs button.on{background:var(--txt);color:#fff;font-weight:700}
+  .tabs button{background:#fff;border:none;color:var(--muted);border-radius:99px;padding:10px 17px;font-size:14px;font-weight:600;cursor:pointer;box-shadow:var(--shadow-sm);white-space:nowrap;flex:0 0 auto;transition:transform .15s ease,background .2s ease,color .2s ease}
+  .tabs button:active{transform:scale(.93)}
+  .tabs button.on{background:var(--txt);color:#fff;font-weight:700;box-shadow:0 5px 14px -6px rgba(0,0,0,.45)}
+  #tabbody{animation:tabin .22s ease}
+  @keyframes tabin{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
   .qchoices{display:flex;flex-direction:column;gap:10px;padding:8px 16px}
   .qchoices button{
     text-align:left;background:#fff;border:1.5px solid var(--line);color:var(--txt);
@@ -3038,8 +3041,9 @@ cssD.textContent = `
   .fa{font-size:22px}
   .falist{font-size:17px}
   .qchoices{max-width:720px;margin:0 auto}
-  .tabs{gap:10px;padding:10px 32px 4px}
+  .tabs{gap:10px;padding:12px 32px}
   .tabs button{font-size:15px;padding:11px 22px;font-weight:700}
+  .tabs button:hover{transform:translateY(-1px)}
   .rv-f{max-width:880px;margin:0 auto;padding:24px 30px}
   .rv-f h2{font-size:26px}
   .rv-cours{max-width:880px;margin:0 auto}
