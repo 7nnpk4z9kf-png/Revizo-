@@ -2007,19 +2007,26 @@ input:focus,textarea:focus{background:var(--card) !important}
 document.head.appendChild(css);
 
 /* ---------- 2. Appel IA : température basse + JSON forcé pour l'analyse ---------- */
-aiCall = async function(prompt, json){
+aiCall = async function(prompt, json, tier){
   if(!S.ai || !S.ai.key) return null;
   const isOA = S.ai.provider === "openai";
   const url = isOA ? "https://api.openai.com/v1/chat/completions" : "https://api.mistral.ai/v1/chat/completions";
-  const body = {model: isOA ? "gpt-4o-mini" : "mistral-small-latest",
-    messages:[{role:"user", content:prompt}], temperature: json ? 0.1 : 0.5};
-  if(json) body.response_format = {type:"json_object"};
-  try{
-    const r = await fetch(url, {method:"POST",
-      headers:{"Content-Type":"application/json","Authorization":"Bearer "+S.ai.key}, body: JSON.stringify(body)});
-    if(!r.ok) throw new Error("HTTP "+r.status);
-    return (await r.json()).choices[0].message.content;
-  }catch(e){ return null; }
+  const REASON = isOA ? "o4-mini" : "magistral-medium-latest";
+  const FAST = isOA ? "gpt-4o-mini" : "mistral-small-latest";
+  const models = tier === "reason" ? [REASON, FAST] : [FAST];
+  for(const model of models){
+    const body = {model, messages:[{role:"user", content:prompt}]};
+    if(json) body.response_format = {type:"json_object"};
+    if(model === FAST) body.temperature = json ? 0.1 : 0.5;
+    try{
+      const r = await fetch(url, {method:"POST",
+        headers:{"Content-Type":"application/json","Authorization":"Bearer "+S.ai.key}, body: JSON.stringify(body)});
+      if(!r.ok) throw new Error("HTTP "+r.status);
+      const txt = (await r.json()).choices[0].message.content;
+      if(txt) return txt;
+    }catch(e){}
+  }
+  return null;
 };
 
 /* ---------- 6. Page « cours » : niveau de maîtrise + accès rapide ---------- */
@@ -2629,6 +2636,33 @@ function supported(x, C, ratio){
   return tk.filter(t=>C.tok.has(t)).length / tk.length >= (ratio||0.6);
 }
 const srcOk = (src, C)=> !src || flat(src).length < 12 || C.flat.includes(flat(src));
+const CART = (title, t)=>`Tu es un professeur expert qui prépare des fiches de révision. ÉTAPE 1 — LECTURE COMPLÈTE.
+Lis l'intégralité du passage du chapitre « ${title} » ci-dessous et dresse la cartographie EXHAUSTIVE du contenu, sans résumer ni juger.
+Pour chaque élément repéré, cite l'extrait EXACT du texte (verbatim, 40 à 150 caractères) dans "src".
+Types : "def" (définition d'un CONCEPT — jamais d'un nom propre seul), "liste" (énumération d'au moins 2 éléments), "chiffre" (nombre, date ou mesure + son contexte), "piege" (confusion fréquente ou mise en garde), "cle" (idée importante), "etape" (processus, étapes successives).
+Rien d'essentiel ne doit manquer : chaque définition, chaque énumération, chaque chiffre ou date, chaque mise en garde. AUCUNE connaissance extérieure : si le texte ne le dit pas, il n'existe pas.
+Renvoie en JSON strict :
+{"notes":[{"type":"def|liste|chiffre|piege|cle|etape","t":"terme ou intitulé, sinon \"\"","x":"contenu fidèle en 1 phrase","src":"extrait exact"}]}
+TEXTE :
+"""
+${t}
+"""`;
+const VER = (title, t, items)=>`Tu es un vérificateur rigoureux et sceptique. On te donne l'EXTRAIT DE COURS SOURCE (seule vérité autorisée) et des éléments extraits par un assistant pour le chapitre « ${title} ».
+Pour CHAQUE élément, vérifie :
+(1) il est directement supporté par l'extrait ;
+(2) le sens est fidèle — aucune déformation, aucune nuance ajoutée ;
+(3) aucun ajout extérieur : connaissance générale, exemple, chiffre ou date absent du texte ;
+(4) termes techniques, chiffres, unités et dates strictement exacts ;
+(5) pour une question de carte : la réponse ne fuit pas dans la question.
+Renvoie en JSON strict UNIQUEMENT les éléments à REJETER (inventés, déformés, hors chapitre) avec l'identifiant entre crochets :
+{"discard":[{"id":"identifiant entre crochets","why":"raison courte"}]}
+S'il n'y a rien à rejeter : {"discard":[]}
+EXTRAIT SOURCE :
+"""
+${t}
+"""
+ÉLÉMENTS À VÉRIFIER :
+${items}`;
 const AIP = (title, t)=>`Tu es un professeur expert qui prépare des fiches de révision À PARTIR D'UN COURS FOURNI.
 RÈGLE ABSOLUE : utilise UNIQUEMENT le texte ci-dessous. N'ajoute aucune connaissance extérieure, aucun exemple, aucun chiffre absent du texte. Tu peux condenser sans jamais changer le sens, en gardant les termes techniques exacts, les chiffres, unités et dates. POUR LES DÉFINITIONS : reprends la phrase du cours AU PLUS PRÈS du texte original (verbatim), raccourcie seulement si nécessaire — jamais de reformulation libre.
 Sélectionne l'ESSENTIEL (≈20% du contenu) : hiérarchise du plus important au plus détaillé, 1 idée = 1 élément court (définitions 1-2 phrases max, points clés 1 phrase). Rien d'essentiel ne doit être perdu : chaque définition, chaque énumération, chaque chiffre ou date, chaque mise en garde du texte doit apparaître.
@@ -2662,9 +2696,21 @@ async function aiAnalyze(text, title, onProg){
   for(let ci=0; ci<base.outline.length; ci++){
     const ch = base.outline[ci], chunks = splitChunks(base.raw[ci], 5000);
     const res = {ess:[], subs:[], cards:[]}; let ok = true;
+    /* ÉTAPE 1 — LECTURE : cartographie complète du chapitre par le modèle de raisonnement */
+    if(onProg) onProg(ci+1, base.outline.length, "\ud83d\udcd6 Lecture");
+    let notes = "";
+    try{
+      const co = await aiCall(CART(ch.title, base.raw[ci].slice(0, 14000)), true, "reason");
+      let cj = null; try{ cj = co && JSON.parse(co.replace(/^[^{]*/, "").replace(/[^}]*$/, "")); }catch(e){}
+      if(cj && Array.isArray(cj.notes)){
+        const C0 = ctxOf(base.raw[ci].slice(0, 14000));
+        notes = cj.notes.filter(n=>n && n.x && srcOk(n.src, C0)).slice(0, 40)
+          .map(n=>"- ["+(n.type||"cle")+"] "+(n.t ? n.t+" : " : "")+String(n.x).slice(0, 160)).join("\n");
+      }
+    }catch(e){}
     for(let k=0; k<chunks.length; k++){
-      if(onProg) onProg(ci+1, base.outline.length);
-      const out = await aiCall(AIP(ch.title, chunks[k]), true);
+      if(onProg) onProg(ci+1, base.outline.length, "\u270d\ufe0f Rédaction");
+      const out = await aiCall(AIP(ch.title, chunks[k]) + (notes ? "\n\nNOTES DE LECTURE (étape 1, extraites du même texte) — reprends chacun de ces éléments, aucun ne doit manquer :\n" + notes : ""), true);
       let j = null; try{ j = out && JSON.parse(out.replace(/^[^{]*/,"").replace(/[^}]*$/,"")); }catch(e){}
       if(!j){ ok = false; break; }
       const C = ctxOf(chunks[k]);
@@ -2686,6 +2732,26 @@ async function aiAnalyze(text, title, onProg){
       });
     }
     if(!ok){ stats.failed++; continue; }
+    /* ÉTAPE 3 — VÉRIFICATION adversariale par le modèle de raisonnement */
+    if(onProg) onProg(ci+1, base.outline.length, "\ud83d\udd0d Vérification");
+    try{
+      const items = [];
+      res.ess.forEach((e,i)=>items.push({id:"e"+i, x:e}));
+      res.subs.forEach((s,si)=>{ ["defs","keys","lists","nums","ex","traps"].forEach(f=>(s[f]||[]).forEach((o,oi)=>items.push({id:f+si+"_"+oi, x:((o.t?o.t+" : ":"")+(o.x||(o.items||[]).join(" ; "))).slice(0,200)}))); });
+      res.cards.forEach((c,k)=>items.push({id:"c"+k, x:(c.q+" \u2192 "+c.a).slice(0,240)}));
+      const vbody = items.map((it,i)=>(i+1)+". ["+it.id+"] "+it.x).join("\n").slice(0, 8000);
+      if(vbody){
+        const vo = await aiCall(VER(ch.title, base.raw[ci].slice(0, 14000), vbody), true, "reason");
+        let vj = null; try{ vj = vo && JSON.parse(vo.replace(/^[^{]*/, "").replace(/[^}]*$/, "")); }catch(e){}
+        if(vj && Array.isArray(vj.discard) && vj.discard.length){
+          const bad = new Set(vj.discard.map(d=>String(d.id)));
+          const drop = id=>{ if(bad.has(id)){ stats.dropped++; stats.verified = (stats.verified||0)+1; return true; } return false; };
+          res.ess = res.ess.filter((e,i)=>!drop("e"+i));
+          res.subs.forEach((s,si)=>{ ["defs","keys","lists","nums","ex","traps"].forEach(f=>{ s[f] = (s[f]||[]).filter((o,oi)=>!drop(f+si+"_"+oi)); }); });
+          res.cards = res.cards.filter((c,k)=>!drop("c"+k));
+        }
+      }
+    }catch(e){}
     if(res.ess.length >= 2) ch.ess = res.ess.slice(0,5);
     res.subs.forEach(as=>{
       let ls = ch.subs.find(s=>flat(s.title) === flat(as.title)) || ch.subs.find(s=>s.title && as.title && (flat(s.title).includes(flat(as.title)) || flat(as.title).includes(flat(s.title))));
@@ -3008,17 +3074,17 @@ vExtract = function(){
   }
   if(!(S.ai && S.ai.key) || fidelNow()) return;
   const b = document.createElement("button");
-  b.className = "btn"; b.style.marginTop = "14px"; b.textContent = "✨ Analyse IA vérifiée (recommandé)";
+  b.className = "btn"; b.style.marginTop = "14px"; b.textContent = "✨ Analyse IA — réflexion avancée (lire → rédiger → vérifier)";
   $("#x-go").before(b);
   b.onclick = async ()=>{
     const text = ta.value; b.disabled = true;
     if(fidelNow()){ b.disabled = false; toast("📑 Mode « fiches telles quelles » : analyse IA désactivée"); return; }
     try{
-      const res = await aiAnalyze(text, nm.value.trim(), (i,n)=>{ b.textContent = "✨ Chapitre " + i + "/" + n + "…"; });
+      const res = await aiAnalyze(text, nm.value.trim(), (i,n,st)=>{ b.textContent = "✨ " + (st||"Chapitre") + " · " + i + "/" + n + "…"; });
       window.__ai = {text, res};
       toast("✅ " + res.stats.kept + " éléments vérifiés · " + res.stats.dropped + " rejetés" + (res.stats.failed ? " · " + res.stats.failed + " chapitre(s) en analyse locale" : ""));
       $("#x-go").click(); b.remove();
-    }catch(e){ b.disabled = false; b.textContent = "✨ Analyse IA vérifiée (recommandé)"; toast(e.message); }
+    }catch(e){ b.disabled = false; b.textContent = "✨ Analyse IA — réflexion avancée (lire → rédiger → vérifier)"; toast(e.message); }
   };
 };
 
