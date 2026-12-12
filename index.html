@@ -2758,7 +2758,14 @@ function slideCourse(text){
       else seenT.add(norm(s.title));
       cards.push({id:uid(), q, a:body.map(b=>"• " + b).join("\n"), type:"fact", lvl:"facile", sec:"Diapo "+s.n, src:s.title, box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]});
     }
-    outline.push({v:3, title:"[Diapo "+s.n+"] "+s.title, ess:[], subs:[], items:lines.map(l=>"• " + l.replace(/^[-•*]\s*/,""))});
+    const paras = [];
+    let ul = null;
+    lines.forEach(l=>{
+      const t = l.replace(/^[-•*]\s*/,"");
+      if(/^[-•*]\s*/.test(l)){ if(!ul){ ul = {k:"ul", t:"", items:[]}; paras.push(ul); } ul.items.push(t); }
+      else { ul = null; if(t) paras.push({k:"p", x:t}); }
+    });
+    outline.push({v:3, title:"[Diapo "+s.n+"] "+s.title, ess:[], subs:[{title:"", paras, defs:[], keys:[], lists:[], nums:[], ex:[], traps:[], forms:[]}], items:lines.map(l=>"• " + l.replace(/^[-•*]\s*/,""))});
   });
   return {title:"Diaporama", outline, cards, raw:[]};
 }
