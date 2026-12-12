@@ -1620,7 +1620,10 @@ function vExtract(){
       : S.decks.find(d=>d.id===$("#x-deck").value);
     if(!deck){ deck = {id:uid(), name:"Mes notes", color:COLORS[0], cards:[], outline:[]}; S.decks.push(deck); }
     deck.outline = (deck.outline && deck.outline.length) ? deck.outline.concat(an.outline.filter(o=>!deck.outline.some(e=>e.title===o.title))) : an.outline;
-    deck.fulltext = ((deck.fulltext||"") + "\n" + text).slice(-150000);
+    const FULLCAP = 600000;
+    let ft = ((deck.fulltext||"") + "\n" + text);
+    if(ft.length > FULLCAP){ ft = ft.slice(0, FULLCAP); toast("📖 Texte très long : " + Math.round(FULLCAP/1000) + "k caractères conservés"); }
+    deck.fulltext = ft;
     const existing = new Set(deck.cards.map(c=>c.q.toLowerCase()));
     const fresh = all.filter(c=>!existing.has(c.q.toLowerCase()));
     deck.cards.push(...fresh.map(c=>({id:uid(), q:c.q, a:c.a, type:c.type||"def", lvl:c.lvl||"", sec:c.sec||"", src:c.src||"", box:1, ease:2.5, reps:0, interval:0, due:Date.now(), hist:[]})));
@@ -2733,19 +2736,20 @@ async function pdfToText(file){
     if(p % 3 === 0 || p === pdf.numPages) toast("PDF : page " + p + "/" + pdf.numPages + "…");
   }
   let text = pdfLayout(pages);
-  if(text.replace(/\s/g,"").length < 60 * Math.min(pdf.numPages, 3) && window.Tesseract){
-    toast("PDF scanné : lecture des images (OCR)…");
+  if(text.replace(/\s/g,"").length < 120 * Math.min(pdf.numPages, 50) && window.Tesseract){
+    toast("PDF scanné : lecture des images (OCR), " + pdf.numPages + " pages…");
     const worker = await Tesseract.createWorker("fra"), parts = [];
-    for(let p=1; p<=Math.min(pdf.numPages, 25); p++){
+    for(let p=1; p<=pdf.numPages; p++){
       const page = await pdf.getPage(p), vp = page.getViewport({scale:2}), cv = document.createElement("canvas");
       cv.width = vp.width; cv.height = vp.height;
       await page.render({canvasContext:cv.getContext("2d"), viewport:vp}).promise;
       parts.push((await worker.recognize(cv)).data.text || "");
-      toast("OCR : page " + p + "/" + Math.min(pdf.numPages, 25) + "…");
+      toast("OCR : page " + p + "/" + pdf.numPages + "… (100% du texte est lu)");
     }
     await worker.terminate();
     text = reflowPlain(cleanOCR(parts.join("\n\n")));
   }
+  toast("✅ PDF : " + pdf.numPages + " page" + (pdf.numPages>1?"s":"") + " · " + text.replace(/\s/g,"").length + " caractères extraits");
   return text;
 }
 readDoc = async function(file){
