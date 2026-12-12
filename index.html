@@ -2101,7 +2101,10 @@ const diff = c => c.lvl ? c.lvl.charAt(0).toUpperCase()+c.lvl.slice(1) : ((c.eas
 async function explainCard(c){
   let out = null;
   if(S.ai && S.ai.key) out = await aiCall("Explique en français, simplement et en 80 mots maximum, pourquoi cette réponse est correcte. Appuie-toi uniquement sur ces informations.\nQuestion : "+c.q+"\nRéponse : "+c.a);
-  return out || ("📘 À retenir : "+c.a+"\n\n(Ajoute une clé API dans Options pour des explications détaillées.)");
+  if(out) return out;
+  return "📘 À retenir : "+c.a+"\n\n"+((S.ai && S.ai.key)
+    ? ("⚠️ L'IA n'a pas répondu"+(window.__aiLastErr ? " ("+window.__aiLastErr+")" : "")+" — vérifie la clé avec 🔌 Tester la connexion dans Options.")
+    : "(Ajoute une clé API dans Options pour des explications détaillées.)");
 }
 const _startQuiz = startQuiz;
 startQuiz = function(deck, qmode, n){
@@ -2203,9 +2206,9 @@ sendChat = async function(){
       + "\n\nRéponds en français, clairement, en 200 mots maximum, en t'appuyant d'abord sur ces extraits : définition ou point clé, puis un exemple concret, puis le piège fréquent s'il y en a un. Si les extraits ne contiennent pas la réponse, dis-le avant de répondre avec tes connaissances générales.");
   }
   if(!answer){
-    answer = hits.length
-      ? "D'après ton cours :\n\n" + hits.slice(0,3).map(h=>"💡 "+h.t).join("\n\n") + "\n\n(Ajoute une clé API dans Options pour des explications détaillées.)"
-      : "Je n'ai rien trouvé sur ce thème dans tes cours. Importe le chapitre concerné ou reformule avec les mots exacts de ton cours.";
+    const aiFail = S.ai && S.ai.key;
+    answer = (hits.length ? "D'après ton cours :\n\n" + hits.slice(0,3).map(h=>"💡 "+h.t).join("\n\n") : "Je n'ai rien trouvé sur ce thème dans tes cours. Importe le chapitre concerné ou reformule avec les mots exacts de ton cours.")
+      + (aiFail ? "\n\n⚠️ L'IA n'a pas répondu"+(window.__aiLastErr ? " ("+window.__aiLastErr+")" : "")+" — vérifie ta clé avec 🔌 Tester la connexion dans Options." : "");
   }
   S.chat.push({r:"ai", t:answer}); if(S.chat.length > 60) S.chat = S.chat.slice(-60);
   save(); render();
